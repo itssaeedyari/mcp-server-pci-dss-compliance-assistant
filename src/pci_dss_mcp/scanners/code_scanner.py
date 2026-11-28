@@ -3,7 +3,7 @@
 import itertools
 import re
 
-from ..security import KNOWN_SECRETS, TRACK_DATA, check_input, iter_pans, mask_pan
+from ..security import KNOWN_SECRETS, TRACK_DATA, check_input, iter_pans
 from . import build_report, finding
 
 # Public test card numbers: still flagged, but low severity.
@@ -82,11 +82,11 @@ def scan_pans(lines: list[str]) -> list[dict]:
     for no, line in enumerate(lines, 1):
         for _, digits in iter_pans(line):
             if digits in TEST_PANS:
-                out.append(finding("low", "3.4.1", f"Public test card number {mask_pan(digits)} in source.",
+                out.append(finding("low", "3.4.1", "Public test card number in source.",
                                    "Fine for test fixtures; make sure real PANs never appear in code, logs or comments.",
                                    line=no, evidence=line))
             else:
-                out.append(finding("critical", "3.4.1", f"Unmasked PAN {mask_pan(digits)} found in code, data or a comment.",
+                out.append(finding("critical", "3.4.1", "Unmasked PAN found in code, data or a comment.",
                                    "Remove the PAN. Never hardcode or log full PANs; mask on display (first 6/last 4 at "
                                    "most) and store only tokens or strongly encrypted values.",
                                    line=no, evidence=line, related=["3.5.1"]))

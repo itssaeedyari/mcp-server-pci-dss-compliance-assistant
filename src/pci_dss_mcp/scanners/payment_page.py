@@ -62,9 +62,11 @@ def _script_findings(parser: _PageParser) -> list[dict]:
     return out
 
 
-def _csp_findings(policies: list[tuple[str, str]]) -> tuple[list[dict], dict]:
+def _csp_findings(policies: list[tuple[str, str]], require_csp: bool = True) -> tuple[list[dict], dict]:
     out = []
     enforced = [p for kind, p in policies if not kind.endswith("report-only")]
+    if not policies and not require_csp:
+        return out, {"enforced": False, "script_src": None}
     if not enforced:
         report_only = len(policies) > 0
         out.append(finding("medium" if report_only else "high", "6.4.3",
@@ -108,7 +110,8 @@ def _csp_findings(policies: list[tuple[str, str]]) -> tuple[list[dict], dict]:
     return out, summary
 
 
-def audit(html_or_headers: str) -> dict:
+def audit(html_or_headers: str, require_csp: bool = True) -> dict:
+    """require_csp=False (repository scans) only analyzes a CSP the input declares, instead of flagging its absence."""
     text = check_input(html_or_headers, "html_or_headers")
     parser = _PageParser()
     try:
@@ -118,7 +121,7 @@ def audit(html_or_headers: str) -> dict:
         raise ValueError("Could not parse the HTML.") from e
     policies = [(m.group(1).lower(), m.group(2).strip()) for m in CSP_HEADER.finditer(text)]
     policies += [("content-security-policy", p) for p in parser.meta_csp]
-    csp_findings, csp_summary = _csp_findings(policies)
+    csp_findings, csp_summary = _csp_findings(policies, require_csp)
     inventory = [{"src": wrap_untrusted(s["src"]), "external": bool(re.match(r"(?i)^(https?:)?//", s["src"].strip())),
                   "integrity": bool(s["integrity"]), "line": s["line"]} for s in parser.scripts]
     return build_report("payment_page", _script_findings(parser) + csp_findings, script_inventory=inventory,

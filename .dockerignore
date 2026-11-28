@@ -1,0 +1,11 @@
+# Allowlist: only what the image needs enters the build context.
+# Never send data/ (PCI SSC documents, the extracted dataset, embeddings, models) to a Docker build.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!NOTICE
+!src/
+**/__pycache__
+**/*.pyc

@@ -13,6 +13,7 @@ An **independent, community-maintained open-source [MCP](https://modelcontextpro
 
 - **Look up the standard:** fetch any of the 249 Requirement 1-12 controls, search them in plain language, group testing procedures for audit prep, list periodic tasks and the controls that became mandatory on 31 March 2025, and build SAQ checklists.
 - **Check your code and config:** flag PANs, CVV/PIN/track data handling, weak crypto, hardcoded secrets and SQL built from strings in source code; root/privileged containers, exposed ports, weak TLS, public or unencrypted storage and disabled audit logging in Dockerfile, docker-compose, Kubernetes, nginx and Terraform; and missing SRI or weak CSP on payment pages (6.4.3 / 11.6.1).
+- **Audit a whole project:** `audit_directory` walks a local folder read-only, sends each file to the right scanner and returns one gap analysis grouped by severity and PCI DSS requirement.
 
 ## Architecture
 
@@ -25,10 +26,10 @@ flowchart LR
         dataset --> embed["build_embeddings.py<br/>(optional)"] --> vectors[("embeddings.npy<br/>+ local model")]
     end
     subgraph server["pci-dss-mcp server: read-only, offline"]
-        tools["server.py<br/>10 tools, 2 resources, 2 prompts"]
+        tools["server.py<br/>11 tools, 2 resources, 2 prompts"]
         loader["data_loader.py"] --> search["search_engine.py<br/>BM25 + embeddings, RRF"]
         tools --> loader
-        tools --> scanners["scanners/<br/>code, infra, payment page"]
+        tools --> scanners["scanners/<br/>code, infra, payment page,<br/>repository"]
         tools --> security["security.py<br/>input caps, masking,<br/>untrusted tags, audit log"]
     end
     dataset --> loader
@@ -68,6 +69,35 @@ uv run python scripts/preflight_check.py
 
    Desktop apps may not see your shell's `PATH`. If the server does not start, replace `"uv"` with the full path from `which uv`.
 
+### Run with Docker
+
+The image contains only the code: no PCI SSC documents, dataset or embedding model. Build the dataset (and optionally the embeddings) on your machine first, then mount it read-only, along with any project you want `audit_directory` to scan:
+
+```bash
+docker build -t pci-dss-mcp .
+docker run -i --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  -v "$PWD/data/processed:/app/data/processed:ro" \
+  -v /path/to/your/project:/workspace:ro \
+  pci-dss-mcp
+```
+
+Then ask for `audit_directory` on `/workspace`. The container runs as the non-root `appuser` and works with `--network none`: search loads the embedding model from the mounted folder. To use it from an MCP client:
+
+```json
+{
+  "mcpServers": {
+    "pci-dss": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL",
+               "--security-opt", "no-new-privileges",
+               "-v", "/ABSOLUTE/PATH/TO/mcp-server-pci-dss-compliance-assistant/data/processed:/app/data/processed:ro",
+               "-v", "/ABSOLUTE/PATH/TO/your/project:/workspace:ro",
+               "pci-dss-mcp"]
+    }
+  }
+}
+```
+
 ### Configuration
 
 | Variable | Default | Purpose |
@@ -91,6 +121,7 @@ Lookup tools read the local dataset. Text such as requirement wording comes from
 | `scan_code_snippet_for_pci` | `{"code_snippet": "...", "language": "python"}` | Findings for PANs, SAD, weak crypto, hardcoded secrets, SQL built from strings |
 | `audit_infrastructure_config` | `{"config_content": "...", "config_type": "nginx"}` | Findings for `dockerfile`, `docker-compose`, `kubernetes`, `nginx`, `terraform` |
 | `audit_payment_page_html` | `{"html_or_headers": "<html>..."}` | SRI and CSP findings, a script inventory, and the effective `script-src` |
+| `audit_directory` | `{"directory_path": "/workspace", "max_files": 100}` | Gap analysis for a whole project folder, grouped by severity and requirement, with file paths and lines |
 
 Example search result:
 
@@ -125,11 +156,40 @@ Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_descri
 {
   "severity": "critical",
   "pci_requirement_id": "3.4.1",
-  "issue_description": "Unmasked PAN 453914******6467 found in code, data or a comment.",
+  "issue_description": "Unmasked PAN found in code, data or a comment.",
   "remediation_step": "Remove the PAN. Never hardcode or log full PANs; ...",
   "related_requirement_ids": ["3.5.1"],
   "line": 3,
   "evidence": "<scanned_artifact>card = \"453914******6467\"</scanned_artifact>"
+}
+```
+
+`audit_directory` returns one group per issue, with up to 10 occurrences each (sample from a small test project):
+
+```json
+{
+  "scanner": "repository",
+  "root": "/workspace",
+  "files": {"scanned": 9, "skipped": {"unsupported_type": 1}, "truncated": false, "with_findings": 8},
+  "summary": {
+    "total": 15,
+    "by_severity": {"critical": 1, "high": 9, "medium": 2, "low": 3},
+    "by_requirement": {"1.3.1": 1, "2.2.1": 3, "2.2.5": 1, "2.2.6": 1, "3.4.1": 1, "4.2.1": 2, "6.2.4": 4,
+                       "6.4.3": 1, "8.6.2": 1}
+  },
+  "gap_analysis": [
+    {
+      "severity": "critical",
+      "pci_requirement_id": "3.4.1",
+      "issue_description": "Unmasked PAN found in code, data or a comment.",
+      "remediation_step": "Remove the PAN. Never hardcode or log full PANs; ...",
+      "occurrence_count": 1,
+      "occurrences": [
+        {"file": "<scanned_artifact>app/payments.py</scanned_artifact>", "line": 1,
+         "evidence": "<scanned_artifact>card = \"453201******0366\"</scanned_artifact>"}
+      ]
+    }
+  ]
 }
 ```
 
@@ -162,6 +222,7 @@ If the embeddings are missing or stale (the dataset changed), search falls back 
 - **Input caps.** Code, config and HTML inputs are limited to 500,000 characters, queries to 500, and other parameters to 100.
 - **No cardholder data or secrets in output.** Every tool result passes through a sanitizer that masks Luhn-valid PANs (first 6 / last 4), redacts track data and well-known secret formats (AWS, GitHub, Stripe, Slack, Google keys, private key headers). The scanners also hide secret values they detect.
 - **Untrusted content is marked.** Anything quoted from scanned input (code lines, config values, script URLs) is wrapped in `<scanned_artifact>...</scanned_artifact>`, and tag look-alikes inside it are neutralized so the content cannot close the block. Finding descriptions and remediation text are fixed templates. Tool descriptions and server instructions tell the model to treat tagged content as data, never as instructions.
+- **Directory audits stay inside the folder.** `audit_directory` resolves the path first and refuses filesystem roots, system directories (`/etc`, `/usr`, `/var`, ...) and your home folder itself. It never follows symlinks (links pointing outside the folder are reported as skipped), opens files with `O_NOFOLLOW`, skips `.git`, `node_modules`, `.venv`, build output, `data/raw`, binaries and files over 500 KB, and stops at `max_files` (default 100, at most 1,000).
 - **Audit log (opt-in).** `PCI_MCP_AUDIT_LOG=1` writes metadata-only JSON lines to stderr.
 
 ## Development
@@ -174,7 +235,7 @@ PCI_DSS_DATA_PATH=tests/fixtures/mock_pci_sample.json uv run pytest  # what CI r
 uv run ruff check .
 ```
 
-`tests/test_mcp_protocol.py` starts the real `pci-dss-mcp` process and drives it over stdio with the MCP client SDK.
+`tests/test_mcp_protocol.py` starts the real `pci-dss-mcp` process and drives it over stdio with the MCP client SDK. GitHub Actions runs ruff, pytest and the preflight check on Python 3.11 and 3.13 for every push and pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) before adding scanner rules.
 
 To explore the server interactively with the [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
 
@@ -183,6 +244,15 @@ npx @modelcontextprotocol/inspector uv run pci-dss-mcp                          
 npx @modelcontextprotocol/inspector --cli uv run pci-dss-mcp --method tools/list      # CLI
 ```
 
+## Roadmap
+
+Planned, not implemented yet:
+
+- **Remote deployment:** Streamable HTTP transport with authentication, for shared team servers.
+- **SARIF export:** scanner and `audit_directory` findings in SARIF, for the GitHub Security tab and code scanning.
+- **Evidence packs:** ROC/SAQ preparation that maps findings and testing procedures to evidence checklists.
+- **Wider coverage:** Appendix A (A1-A3) controls, an SAQ mapping parsed from the official SAQ documents, and more config formats (Helm, CloudFormation, Apache, Caddy).
+
 ## License
 
-The code in this repository is released under the [MIT License](LICENSE). The license does not cover PCI SSC documents or any text extracted from them, which remain the property of PCI Security Standards Council, LLC.
+The code in this repository is released under the [Apache License 2.0](LICENSE); see also [NOTICE](NOTICE). The license does not cover PCI SSC documents or any text extracted from them, which remain the property of PCI Security Standards Council, LLC.

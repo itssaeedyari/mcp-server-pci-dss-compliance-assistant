@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: uv sync --locked --all-extras
+
+      - name: Lint
+        run: uv run ruff check .
+
+      # No PCI SSC data in CI: tests/conftest.py falls back to tests/fixtures/mock_pci_sample.json.
+      - name: Test
+        run: uv run pytest -q
+
+      - name: Preflight (.gitignore keeps PCI SSC files out of Git)
+        run: uv run python scripts/preflight_check.py

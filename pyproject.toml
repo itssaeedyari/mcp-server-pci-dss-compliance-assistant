@@ -1,9 +1,9 @@
 [project]
 name = "mcp-server-pci-dss-compliance-assistant"
-version = "0.1.0"
+version = "1.0.0"
 description = "Independent, community-maintained MCP server for checking code/configs and querying a locally built PCI DSS v4.0.1 knowledge base."
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = [
     "mcp[cli]>=2.3,<3",  # 2.x API: mcp.server.mcpserver.MCPServer (formerly FastMCP)

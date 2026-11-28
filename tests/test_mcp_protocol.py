@@ -14,7 +14,7 @@ from pci_dss_mcp import data_loader
 FULL = len(data_loader.get_dataset().records) > 3
 TOOLS = {"get_requirement_details", "search_pci_controls", "get_testing_and_evidence_guide", "generate_saq_checklist",
          "get_related_controls", "list_periodic_tasks", "get_post_march_2025_requirements",
-         "scan_code_snippet_for_pci", "audit_infrastructure_config", "audit_payment_page_html"}
+         "scan_code_snippet_for_pci", "audit_infrastructure_config", "audit_payment_page_html", "audit_directory"}
 
 
 def run(scenario):

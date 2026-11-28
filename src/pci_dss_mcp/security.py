@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 MAX_INPUT_CHARS = 500_000
 PARAM_LIMITS = {"code_snippet": MAX_INPUT_CHARS, "config_content": MAX_INPUT_CHARS,
-                "html_or_headers": MAX_INPUT_CHARS, "query": 500}
+                "html_or_headers": MAX_INPUT_CHARS, "query": 500, "directory_path": 4096}
 DEFAULT_PARAM_LIMIT = 100  # IDs, SAQ types, frequencies, languages, config types
 AUDIT_ENV = "PCI_MCP_AUDIT_LOG"
 UNTRUSTED_TAG = "scanned_artifact"

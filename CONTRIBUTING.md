@@ -1,0 +1,58 @@
+# Contributing
+
+Thanks for helping improve this project. Please read the copyright rule first: it is the one thing a pull request must never get wrong.
+
+## The copyright rule
+
+PCI DSS documents are copyrighted by PCI Security Standards Council, LLC. This repository must never contain them or text taken from them.
+
+- Never commit files from `data/raw/` (the PDFs and workbook) or `data/processed/` (the extracted dataset, embeddings, model and report). `.gitignore` blocks them, and `scripts/preflight_check.py` checks that it still does.
+- Do not paste requirement text, testing procedures or guidance into code, comments, tests, issues or pull requests. Requirement IDs (`6.4.3`) and short descriptions in your own words are fine.
+- Tests use synthetic data only. `tests/fixtures/mock_pci_sample.json` holds three made-up controls whose text starts with `MOCK`; keep it that way.
+
+## Setup
+
+```bash
+uv sync --all-extras
+uv run python scripts/preflight_check.py
+```
+
+To work with the real dataset, build it locally from your own copy of the standard as described in the [README](README.md#quickstart). You do not need it to contribute: the tests fall back to the mock fixture.
+
+## Checks
+
+Run these before opening a pull request. CI runs the same ones on Python 3.11 and 3.13.
+
+```bash
+uv run ruff check .
+uv run pytest                                                         # your local dataset, or the fixture
+PCI_DSS_DATA_PATH=tests/fixtures/mock_pci_sample.json uv run pytest   # exactly what CI runs
+uv run python scripts/preflight_check.py
+```
+
+## Adding a scanner rule
+
+Scanners live in `src/pci_dss_mcp/scanners/`:
+
+| File | Checks |
+|---|---|
+| `code_scanner.py` | Source code: PANs, sensitive authentication data, weak crypto, secrets, SQL built from strings |
+| `infra_scanner.py` | Dockerfile, docker-compose, Kubernetes, nginx, Terraform |
+| `payment_page.py` | Script integrity (SRI) and Content-Security-Policy on payment pages |
+| `repo_scanner.py` | Walks a folder and routes files to the scanners above |
+
+1. **Create findings with `finding()`.** `issue_description` and `remediation_step` must be fixed text written by you. Never put values from the scanned input in them: file names, URLs, config values and code belong in `evidence` or `location`, which are wrapped in `<scanned_artifact>` tags so a model treats them as data, not instructions.
+2. **Map to the most specific requirement.** Use the ID whose requirement actually covers the issue, and explain the choice in the pull request. Add `related=[...]` for secondary IDs.
+3. **Pick a severity:** `critical` for exposed cardholder data or keys, `high` for directly exploitable weaknesses, `medium` for hardening gaps, `low` for informational issues.
+4. **Test both directions.** Add a test that triggers the rule and one that shows a correct configuration does not. Build card numbers with `luhn_valid` (see `tests/test_scanners.py`) and use obviously fake secrets. Never use real card numbers or credentials.
+5. **Keep the server read-only.** No file writes, network calls or subprocesses in `src/`. `tests/test_scanners.py::test_server_package_is_read_only` enforces this.
+
+## Changing search
+
+If you change `doc_text()` in `src/pci_dss_mcp/search_engine.py`, bump `TEXT_VERSION` so cached embeddings are rebuilt, then rerun `scripts/build_embeddings.py` locally.
+
+## Pull requests
+
+- Keep each pull request focused on one change, with tests.
+- Do not commit generated files, local configs or secrets.
+- By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
