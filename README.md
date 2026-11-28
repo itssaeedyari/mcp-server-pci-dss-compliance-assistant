@@ -265,14 +265,24 @@ npx @modelcontextprotocol/inspector --cli uv run pci-dss-mcp --method tools/list
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers setup, the checks to run, how to add a scanner rule, and the one rule every change must follow, which is that no PCI SSC documents, text from them, real card data or secrets may enter the repository. Issues and pull requests use templates that ask you to confirm this.
 
-## Roadmap
+<a id="roadmap"></a>
 
-Planned, not implemented yet:
+## 🗺️ Future Roadmap
 
-- **Remote deployment:** Streamable HTTP transport with authentication, for shared team servers.
-- **SARIF export:** scanner and `audit_directory` findings in SARIF, for the GitHub Security tab and code scanning.
-- **Evidence packs:** ROC/SAQ preparation that maps findings and testing procedures to evidence checklists.
-- **Wider coverage:** Appendix A (A1-A3) controls, an SAQ mapping parsed from the official SAQ documents, and more config formats (Helm, CloudFormation, Apache, Caddy).
+- **v1.1 — CI/CD & AST Precision**
+  - [ ] Upgrade `code_scanner` with AST / `tree-sitter` analysis for Python, JS/TS, and Go to reduce false positives.
+  - [ ] Add **SARIF v2.1.0** output export to `audit_directory` for native GitHub Code Scanning integration.
+  - [ ] Optional parser for official SAQ PDFs (`SAQ-A`, `SAQ-A-EP`, `SAQ-C`, `SAQ-D`) in `data/raw/` for exact SAQ question mapping.
+- **v1.2 — Cross-Framework Mappings & CDE Scoping**
+  - [ ] Cross-map PCI DSS v4.0.1 controls to **OWASP ASVS**, **NIST 800-53**, and **ISO 27001**.
+  - [ ] Add a CDE segmentation & scope analyzer for `docker-compose` and Terraform topologies.
+  - [ ] Add a *Customized Approach* Controls Matrix template generator.
+- **v1.3 — Remote Team Server & Registry**
+  - [ ] Support **Streamable HTTP** transport with optional API key / OAuth authentication for centralized team deployments.
+  - [ ] Automated multi-arch Docker image publishing to `ghcr.io` on release tags.
+- **v2.0 — Expanded PCI Suite & Auto-Remediation**
+  - [ ] Support for **PCI Secure Software Standard (SSF)**.
+  - [ ] Structured unified-diff remediation suggestions for Dockerfile, Nginx, and payment-page CSP/SRI findings.
 
 ## License
 
