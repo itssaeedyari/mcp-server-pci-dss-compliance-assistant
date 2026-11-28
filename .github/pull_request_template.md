@@ -1,0 +1,14 @@
+## What does this change?
+
+<!-- One or two sentences. Link the issue it fixes, if any. -->
+
+## Checklist
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for details.
+
+- [ ] No PCI SSC files or text taken from them, and no real card numbers or secrets, anywhere in this pull request
+- [ ] New scanner rules use fixed `issue_description` / `remediation_step` text; values from the input go only in `evidence` or `location`
+- [ ] Tests cover both a case that triggers the change and one that must not
+- [ ] `uv run ruff check .`, `uv run pytest` and `uv run python scripts/preflight_check.py` pass
+- [ ] If the README tour output changed: `docs/demo.gif` re-rendered with `scripts/make_demo_gif.py`
+- [ ] README or CONTRIBUTING updated if behavior or setup changed

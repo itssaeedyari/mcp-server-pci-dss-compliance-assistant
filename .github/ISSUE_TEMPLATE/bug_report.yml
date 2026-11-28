@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work, or a scanner gets a finding wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. This repository is public: **never paste real card numbers, CVVs, secrets or keys**, and do not paste text from PCI SSC documents. Use made-up values and requirement IDs (e.g. `6.4.3`) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the tool name and any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Input that reproduces it
+      description: A minimal, synthetic code, config or HTML sample, or the steps you ran.
+      render: text
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Version (pyproject or release), MCP client, OS, Python version, Docker or uv
+      placeholder: v1.0.0, Cursor, Ubuntu 24.04, Python 3.13, uv
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Before submitting
+      options:
+        - label: This report contains no real card data, secrets or PCI SSC document text.
+          required: true

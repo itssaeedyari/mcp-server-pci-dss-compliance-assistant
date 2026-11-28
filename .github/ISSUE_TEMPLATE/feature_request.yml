@@ -1,0 +1,37 @@
+name: Feature or scanner rule request
+description: Suggest a new check, a better PCI DSS mapping, or another improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe requirements in your own words and refer to them by ID (e.g. `8.3.6`). Do not paste text from PCI SSC documents, real card data or secrets.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should it do?
+      description: For a scanner rule, what should it detect, and in which file type?
+    validations:
+      required: true
+  - type: input
+    id: requirement
+    attributes:
+      label: Related PCI DSS requirement IDs
+      placeholder: e.g. 3.5.1, 6.4.3
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: A synthetic sample that should (and one that should not) trigger it.
+      render: text
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it useful?
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Before submitting
+      options:
+        - label: This request contains no real card data, secrets or PCI SSC document text.
+          required: true

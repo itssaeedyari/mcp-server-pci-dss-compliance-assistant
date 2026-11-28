@@ -261,6 +261,10 @@ npx @modelcontextprotocol/inspector uv run pci-dss-mcp                          
 npx @modelcontextprotocol/inspector --cli uv run pci-dss-mcp --method tools/list      # CLI
 ```
 
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers setup, the checks to run, how to add a scanner rule, and the one rule every change must follow, which is that no PCI SSC documents, text from them, real card data or secrets may enter the repository. Issues and pull requests use templates that ask you to confirm this.
+
 ## Roadmap
 
 Planned, not implemented yet:
