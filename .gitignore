@@ -1,0 +1,22 @@
+# Python artifacts
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# PCI SSC copyrighted source documents: never commit (users download their own copy)
+data/raw/*
+!data/raw/README.md
+
+# Text extracted from the standard and other generated data: never commit
+data/processed/*
+!data/processed/.gitkeep
+!data/processed/schema.json
+
+# Local embedding caches
+*.npy
+*.pkl

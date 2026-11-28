@@ -1,0 +1,41 @@
+[
+  {
+    "id": "3.4.1",
+    "principal_requirement": "3",
+    "title": "MOCK: Mask card numbers on display",
+    "requirement_text": "MOCK (paraphrased, not PCI SSC text): When a full card number is shown on screens, reports, or receipts, hide all but a limited number of digits unless the viewer has a documented business need to see more.",
+    "testing_procedures": [
+      "MOCK: Review display screens and reports to confirm card numbers are masked by default."
+    ],
+    "guidance": "MOCK: Showing fewer digits reduces the value of data exposed through screenshots or shoulder-surfing.",
+    "saq_types": ["D-Merchant"],
+    "tags": ["pan", "masking", "display"],
+    "is_mock": true
+  },
+  {
+    "id": "4.2.1",
+    "principal_requirement": "4",
+    "title": "MOCK: Encrypt card data sent over public networks",
+    "requirement_text": "MOCK (paraphrased, not PCI SSC text): Card numbers sent across open, public networks are protected with modern, well-configured encryption and trusted certificates.",
+    "testing_procedures": [
+      "MOCK: Inspect TLS configuration to confirm deprecated protocol versions and weak cipher suites are disabled."
+    ],
+    "guidance": "MOCK: Attackers can intercept unencrypted or weakly encrypted traffic on public networks.",
+    "saq_types": ["A-EP", "D-Merchant"],
+    "tags": ["tls", "cryptography", "transmission"],
+    "is_mock": true
+  },
+  {
+    "id": "6.4.3",
+    "principal_requirement": "6",
+    "title": "MOCK: Control scripts on payment pages",
+    "requirement_text": "MOCK (paraphrased, not PCI SSC text): Every script that runs in the browser on a payment page is approved, checked for unexpected changes, and listed in an inventory with the reason it is needed.",
+    "testing_procedures": [
+      "MOCK: Compare scripts loaded on the payment page against the approved script inventory."
+    ],
+    "guidance": "MOCK: Unauthorized or tampered scripts can skim card data entered by customers.",
+    "saq_types": ["A-EP", "D-Merchant"],
+    "tags": ["javascript", "payment-page", "integrity", "csp", "sri"],
+    "is_mock": true
+  }
+]
