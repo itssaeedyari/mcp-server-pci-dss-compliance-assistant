@@ -283,7 +283,7 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it cov
   - [ ] Add a CDE segmentation & scope analyzer for `docker-compose` and Terraform topologies.
   - [ ] Add a *Customized Approach* Controls Matrix template generator.
 - **v1.3 — Remote Team Server & Registry**
-  - [ ] Support **Streamable HTTP** transport with optional API key / OAuth authentication for centralized team deployments.
+  - [ ] Support **Streamable HTTP** transport with optional API key / OAuth authentication for **self-hosted, internal-only team deployments** (requiring organizations to supply their own locally extracted PCI SSC dataset).
   - [ ] Automated multi-arch Docker image publishing to `ghcr.io` on release tags.
 
 ## License
