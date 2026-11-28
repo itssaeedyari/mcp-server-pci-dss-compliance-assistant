@@ -2,6 +2,8 @@
 
 An **independent, community-maintained open-source [MCP](https://modelcontextprotocol.io) server** that helps developers check code and configuration for PCI DSS v4.0.1 readiness, and query a PCI DSS knowledge base that **you build locally** from your own copy of the standard.
 
+![Quick tour: install, build the local dataset, connect an MCP client, then ask questions and audit code](docs/demo.gif)
+
 > **⚠️ Disclaimer & Legal Notice**
 >
 > * **Experimental Release:** This tool is currently released as an **experimental, community-maintained open-source project**. It is provided *"as-is"* without warranties of any kind and is under active development.
@@ -83,6 +85,10 @@ Copy one of the ready-made configs from [`examples/`](examples/) and replace `/A
 
 - Desktop apps may not see your shell's `PATH`. If the server does not start, replace `"uv"` with the full path from `which uv` (`where uv` on Windows).
 - On Windows, write paths with forward slashes or escaped backslashes, e.g. `"C:/Users/you/mcp-server-pci-dss-compliance-assistant"`.
+
+You don't need to name the tools. Ask normally, for example *"Is this Dockerfile OK for our payment service?"* or *"How must we store card numbers?"*, and the assistant picks the right tools from their descriptions. If it answers from memory instead, add this once as a standing instruction (Cursor: Settings → Rules → User Rules; Claude Desktop: your profile's personal preferences or a Project's instructions):
+
+> For questions about PCI DSS, payment card data, SAQs, or reviews of payment-related code and configuration, use the pci-dss MCP tools and cite the requirement IDs they return.
 
 ### Run with Docker
 
