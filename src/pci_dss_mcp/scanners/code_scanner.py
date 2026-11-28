@@ -1,0 +1,186 @@
+"""Static checks on source code: PAN/SAD exposure, weak crypto, hardcoded secrets, SQL built from strings."""
+
+import itertools
+import re
+
+from . import build_report, check_input, finding, iter_pans, mask_pan
+
+# Public test card numbers: still flagged, but low severity.
+TEST_PANS = frozenset({
+    "4111111111111111", "4242424242424242", "4012888888881881", "4000056655665556", "5555555555554444",
+    "5105105105105100", "2223003122003222", "378282246310005", "371449635398431", "6011111111111117",
+    "6011000990139424", "3056930009020004", "3566002020360505",
+})
+
+# SAD field names, matched on identifier parts so card_cvv, cardCvv and CVV2 all hit.
+SAD_SINGLE = {"cvv", "cvc", "cav", "cav2", "cvn", "cid", "cvv2", "cvc2", "pinblock", "trackdata", "magstripe"}
+SAD_PAIRS = {("pin", "block"), ("track", "data"), ("track", "1"), ("track", "2"), ("card", "verification"),
+             ("security", "code"), ("mag", "stripe"), ("full", "track")}
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+IDENT_PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+SINK = re.compile(r"(?i)\b(log(ger|ging)?|print(f|ln)?|puts|echo|syslog|insert|save|store|persist|cache|setitem"
+                  r"|localstorage|sessionstorage|cookie|dump|serialize|write|fwrite|redis)\b"
+                  r"|console\.\w+\(|\.(info|debug|warn|warning|error|exception|critical|trace)\(")
+TRACK_DATA = re.compile(r"%?B\d{13,19}\^[^^\n]{2,26}\^\d{4}|;\d{13,19}=\d{4}\d*\??")
+
+WEAK_CRYPTO = [
+    ("MD5", re.compile(r"(?i)(?<![a-z0-9])md5(?![a-z0-9])")),
+    ("SHA-1", re.compile(r"(?i)(?<![a-z0-9])sha-?1(?![a-z0-9])")),
+    ("Triple DES", re.compile(r"(?i)(?<![a-z0-9])(3des|tripledes|triple_des|des-?ede3?|desede)(?![a-z0-9])")),
+    ("DES", re.compile(r"(?<![A-Za-z0-9])DES(?![A-Za-z0-9])|(?i:(?<![a-z0-9])des(-cbc|-ecb|\.new)\b|['\"]des['\"])")),
+    ("RC4", re.compile(r"(?i)(?<![a-z0-9])(rc4|arcfour|arc4)(?![a-z0-9])")),
+    ("ECB mode", re.compile(r"(?i)(?<![a-z0-9])(mode_ecb|ecb)(?![a-z0-9])")),
+]
+TRANSPORT_CONTEXT = re.compile(r"(?i)\b(ssl|tls|https|cipher_?suites?|ssl_?ciphers|set_ciphers)\b")
+
+SECRET_ASSIGN = re.compile(
+    r"(?i)(?P<name>[a-z0-9_.\-]*(?:password|passwd|pwd|passphrase|secret|api[_-]?key|apikey|access[_-]?key"
+    r"|private[_-]?key|token|encryption[_-]?key|enc[_-]?key|aes[_-]?key|signing[_-]?key|master[_-]?key)[a-z0-9_]*)"
+    r"[\"']?\s*(?::=|=>|[:=])\s*(?P<q>[\"'`])(?P<value>[^\"'`\s]{4,})(?P=q)")
+KEY_NAME = re.compile(r"(?i)private[_-]?key|encryption[_-]?key|enc[_-]?key|aes[_-]?key|signing[_-]?key|master[_-]?key"
+                      r"|secret[_-]?key")
+PLACEHOLDER = re.compile(r"(?i)^(\$\{.*\}|\{\{.*\}\}|<.*>|%\(.*\)s?|x{3,}|\*{3,}|\.{3,}|your[_-].*|.*example.*|"
+                         r"dummy|placeholder|redacted|replace[_-]?me|todo|none|null|true|false|undefined)$")
+DEFAULT_PASSWORDS = frozenset({"admin", "password", "root", "changeme", "123456", "12345678", "default", "secret",
+                               "test", "letmein", "passw0rd", "admin123", "toor"})
+TOKEN_PATTERNS = [
+    ("AWS access key ID", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "8.6.2"),
+    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"), "8.6.2"),
+    ("Stripe live secret key", re.compile(r"\b[rs]k_live_[0-9A-Za-z]{16,}\b"), "8.6.2"),
+    ("Slack token", re.compile(r"\bxox[abposr]-[0-9A-Za-z-]{10,}\b"), "8.6.2"),
+    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), "8.6.2"),
+    ("Private key block", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"), "3.6.1"),
+]
+CONN_STRING = re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s:/@'\"]+:(?P<value>[^\s@/'\"]{3,})@", re.IGNORECASE)
+
+SQL_STATEMENT = re.compile(r"(?i)\b(select\b.*\bfrom|insert\s+into|update\b.*\bset|delete\s+from)\b")
+SQL_BUILT_FROM_STRINGS = [
+    re.compile(r"""(?i)\bf["'].*\{[^}]+\}"""),                       # Python f-string
+    re.compile(r"""["'`]\s*\+\s*[\w$(]|[\w)\]]\s*\+\s*["'`]"""),     # "..." + var
+    re.compile(r"""["']\s*\.\s*\$|\$\w+\s*\.\s*["']"""),             # PHP "..." . $var
+    re.compile(r"\.format\s*\("),                                   # "...{}".format(var)
+    re.compile(r"""["']\s*%\s*[\w(]"""),                             # "... %s" % var
+    re.compile(r"`[^`]*\$\{"),                                       # JS template literal
+    re.compile(r'\$"[^"]*\{'),                                       # C# interpolated string
+    re.compile(r"(?i)\b(string\.format|sprintf|fmt\.sprintf)\s*\("),
+]
+SQL_FIX = {
+    "python": "Use parameter binding, e.g. cursor.execute('SELECT ... WHERE id = %s', (user_id,)) or an ORM.",
+    "java": "Use PreparedStatement with ? placeholders (or JPA named parameters).",
+    "javascript": "Use parameterized queries, e.g. db.query('SELECT ... WHERE id = $1', [id]).",
+    "typescript": "Use parameterized queries, e.g. db.query('SELECT ... WHERE id = $1', [id]).",
+    "php": "Use PDO prepared statements with bound parameters.",
+    "csharp": "Use SqlCommand parameters (cmd.Parameters.AddWithValue) or an ORM.",
+    "go": "Pass values as arguments to db.Query/Exec with ? or $1 placeholders.",
+    "ruby": "Use bound parameters, e.g. where('id = ?', id), never string interpolation.",
+}
+
+
+def _sad_terms(line: str) -> list[str]:
+    hits = []
+    for ident in IDENT.findall(line):
+        parts = [p.lower() for p in IDENT_PART.findall(ident)]
+        if any(p in SAD_SINGLE for p in parts) or any(pair in SAD_PAIRS for pair in itertools.pairwise(parts)):
+            hits.append(ident)
+    return hits
+
+
+def scan_pans(lines: list[str]) -> list[dict]:
+    out = []
+    for no, line in enumerate(lines, 1):
+        for _, digits in iter_pans(line):
+            if digits in TEST_PANS:
+                out.append(finding("low", "3.4.1", f"Public test card number {mask_pan(digits)} in source.",
+                                   "Fine for test fixtures; make sure real PANs never appear in code, logs or comments.",
+                                   line=no, evidence=line))
+            else:
+                out.append(finding("critical", "3.4.1", f"Unmasked PAN {mask_pan(digits)} found in code, data or a comment.",
+                                   "Remove the PAN. Never hardcode or log full PANs; mask on display (first 6/last 4 at "
+                                   "most) and store only tokens or strongly encrypted values.",
+                                   line=no, evidence=line, related=["3.5.1"]))
+    return out
+
+
+def scan_secrets(lines: list[str]) -> tuple[list[dict], set[str]]:
+    """Findings plus the secret values seen, so callers can redact them from every finding's evidence."""
+    out, values = [], set()
+    for no, line in enumerate(lines, 1):
+        for m in SECRET_ASSIGN.finditer(line):
+            name, value = m.group("name"), m.group("value")
+            if PLACEHOLDER.match(value):
+                continue
+            values.add(value)
+            evidence = line.replace(value, "****")
+            if value.lower() in DEFAULT_PASSWORDS:
+                out.append(finding("high", "2.2.2", f"Default or well-known password hardcoded in '{name}'.",
+                                   "Change default credentials and load secrets from a secrets manager or environment "
+                                   "at runtime.", line=no, evidence=evidence, related=["8.6.2"]))
+            elif KEY_NAME.search(name):
+                out.append(finding("critical", "3.6.1", f"Cryptographic key hardcoded in '{name}'.",
+                                   "Move keys to a KMS/HSM or secrets manager, rotate this key, and restrict access to "
+                                   "the fewest custodians.", line=no, evidence=evidence))
+            else:
+                out.append(finding("high", "8.6.2", f"Hardcoded credential or secret in '{name}'.",
+                                   "Load it from a secrets manager or environment variable, rotate the exposed value, "
+                                   "and remove it from version history.", line=no, evidence=evidence))
+        for label, pattern, req in TOKEN_PATTERNS:
+            for m in pattern.finditer(line):
+                values.add(m.group(0))
+                out.append(finding("critical" if req == "3.6.1" else "high", req, f"{label} found in source.",
+                                   "Revoke and rotate it, then load it from a secrets manager at runtime.",
+                                   line=no, evidence=line.replace(m.group(0), m.group(0)[:4] + "****")))
+        for m in CONN_STRING.finditer(line):
+            if not PLACEHOLDER.match(m.group("value")):
+                values.add(m.group("value"))
+                out.append(finding("high", "8.6.2", "Password embedded in a connection string.",
+                                   "Supply credentials from a secrets manager or environment variable.",
+                                   line=no, evidence=line.replace(m.group("value"), "****")))
+    return out, values
+
+
+def redact_secrets(findings: list[dict], values: set[str]) -> list[dict]:
+    for f in findings:
+        for v in values:
+            if "evidence" in f:
+                f["evidence"] = f["evidence"].replace(v, "****")
+    return findings
+
+
+def scan(code: str, language: str = "generic") -> dict:
+    lines = check_input(code, "code_snippet").splitlines()
+    lang = (language or "generic").strip().lower()
+    secret_findings, secret_values = scan_secrets(lines)
+    findings = scan_pans(lines) + secret_findings
+    for no, line in enumerate(lines, 1):
+        if TRACK_DATA.search(line):
+            findings.append(finding("critical", "3.3.1", "Magnetic-stripe track data pattern found.",
+                                    "Never store or log full track data after authorization; delete this data.",
+                                    line=no, evidence=TRACK_DATA.sub("[TRACK DATA]", line)))
+        if terms := _sad_terms(line):
+            redacted = re.sub(r"([\"'])[^\"']*\1", r"\1****\1", line)
+            if SINK.search(line):
+                findings.append(finding(
+                    "critical", "3.3.1", f"Sensitive authentication data ({', '.join(terms)}) appears to be logged or stored.",
+                    "Never log or persist CVV/PIN/track data after authorization. Remove it from logs, databases, caches "
+                    "and files.", line=no, evidence=redacted))
+            else:
+                findings.append(finding(
+                    "medium", "3.3.2", f"Code handles sensitive authentication data ({', '.join(terms)}).",
+                    "Keep SAD in memory only, never write it to logs or storage, and discard it once authorization "
+                    "completes. If it must be stored before authorization, encrypt it with strong cryptography.",
+                    line=no, evidence=redacted, related=["3.3.1"]))
+        for algo, pattern in WEAK_CRYPTO:
+            if pattern.search(line):
+                transport = bool(TRANSPORT_CONTEXT.search(line))
+                findings.append(finding(
+                    "high", "4.2.1" if transport else "3.5.1", f"Weak or deprecated cryptography: {algo}.",
+                    "Use TLS 1.2+ with strong cipher suites for data in transit." if transport else
+                    "Use AES-GCM (or another authenticated mode) for encryption and SHA-256+ or a keyed hash (HMAC) for "
+                    "hashing PAN; MD5/SHA-1 are only acceptable for non-security checksums.",
+                    line=no, evidence=line))
+        if SQL_STATEMENT.search(line) and any(p.search(line) for p in SQL_BUILT_FROM_STRINGS):
+            findings.append(finding("high", "6.2.4", "SQL statement built with string concatenation or formatting "
+                                    "(SQL injection risk).",
+                                    SQL_FIX.get(lang, "Use parameterized queries or prepared statements; never build "
+                                                "SQL from user input."), line=no, evidence=line))
+    return build_report("code", redact_secrets(findings, secret_values), language=lang, lines_scanned=len(lines))

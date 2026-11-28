@@ -1,0 +1,108 @@
+"""Lookup tools, resources and prompts. Runs against the full local dataset or the mock fixture."""
+
+import asyncio
+import json
+import os
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from pci_dss_mcp import data_loader, server
+
+DS = data_loader.get_dataset()
+FULL = len(DS.records) > 3
+full_only = pytest.mark.skipif(not FULL, reason="needs the full local dataset")
+
+
+def test_all_tools_registered_read_only():
+    tools = asyncio.run(server.mcp.list_tools())
+    assert {t.name for t in tools} == {
+        "get_requirement_details", "search_pci_controls", "get_testing_and_evidence_guide", "generate_saq_checklist",
+        "get_related_controls", "list_periodic_tasks", "get_post_march_2025_requirements",
+        "scan_code_snippet_for_pci", "audit_infrastructure_config", "audit_payment_page_html"}
+    assert all(t.annotations.read_only_hint for t in tools)
+
+
+def test_requirement_details_for_control_and_section():
+    rec = server.get_requirement_details("Req. 6.4.3")
+    assert rec["id"] == "6.4.3" and rec["testing_procedures"]
+    section = server.get_requirement_details("6.4")
+    assert section["type"] == "section" and "6.4.3" in [c["id"] for c in section["controls"]]
+    assert server.get_requirement_details("6")["type"] == "requirement"
+
+
+def test_unknown_requirement_is_a_clear_error():
+    with pytest.raises(ToolError, match="No PCI DSS requirement '99.1'"):
+        server.get_requirement_details("99.1")
+    with pytest.raises(ToolError, match="not a PCI DSS requirement ID"):
+        server.get_requirement_details("payment")
+
+
+def test_search_ranks_and_filters():
+    res = server.search_pci_controls("payment page scripts")
+    assert res["results"][0]["id"] == "6.4.3"
+    post = server.search_pci_controls("", effective_status="post_march_2025", limit=50)["results"]
+    assert post and all(r["effective_date_status"] == "post_march_2025" for r in post)
+    assert server.search_pci_controls("6.4.3")["results"][0]["id"] == "6.4.3"
+    with pytest.raises(ToolError, match="Unknown frequency"):
+        server.search_pci_controls("tls", frequency="hourly")
+
+
+def test_testing_and_evidence_guide_groups_by_verb():
+    guide = server.get_testing_and_evidence_guide("6.4.3")
+    assert set(guide["procedures_by_verb"]) <= {"Examine", "Interview", "Observe", "Test"}
+    assert sum(len(v) for v in guide["procedures_by_verb"].values()) == guide["procedure_count"] > 0
+    assert guide["evidence_types"] and guide["frequency"]
+
+
+def test_saq_checklist_markdown():
+    md = server.generate_saq_checklist("saq a-ep")
+    assert md.startswith("# SAQ-A-EP checklist") and "- [ ] **6.4.3**" in md and "Approximate mapping" in md
+    with pytest.raises(ToolError, match="Supported: SAQ-A, SAQ-A-EP, SAQ-D"):
+        server.generate_saq_checklist("SAQ-B")
+
+
+def test_related_controls_shape():
+    rel = server.get_related_controls("6.4.3")
+    assert rel["control"]["id"] == "6.4.3"
+    assert isinstance(rel["references"], list) and isinstance(rel["referenced_by"], list)
+
+
+def test_periodic_tasks_normalizes_frequency():
+    tasks = server.list_periodic_tasks("continuous")
+    assert tasks["frequency"] == "Continuous" and all(t["frequency"] == "Continuous" for t in tasks["tasks"])
+
+
+def test_post_march_2025_requirements():
+    res = server.get_post_march_2025_requirements()
+    assert {"4.2.1", "6.4.3"} <= {c["id"] for c in res["controls"]}
+
+
+@full_only
+def test_full_dataset_counts_and_schedules():
+    assert len(DS.records) == 249
+    assert server.get_post_march_2025_requirements()["count"] == 46
+    assert "11.3.1" in [t["id"] for t in server.list_periodic_tasks("quarterly")["tasks"]]
+    assert "1.2.7" in [t["id"] for t in server.list_periodic_tasks("semi-annual")["tasks"]]
+    assert {"11.4.2", "11.4.3"} <= {t["id"] for t in server.list_periodic_tasks("annually")["tasks"]}
+    assert server.get_post_march_2025_requirements(requirement_number=12)["count"] == 11
+
+
+def test_resources():
+    overview = json.loads(next(iter(asyncio.run(server.mcp.read_resource("pci://requirements/overview")))).content)
+    assert len(overview["requirements"]) == 12 and overview["total_controls"] == len(DS.records)
+    rec = json.loads(next(iter(asyncio.run(server.mcp.read_resource("pci://requirement/6.4.3")))).content)
+    assert rec["id"] == "6.4.3"
+
+
+def test_prompts_reference_tools():
+    code = asyncio.run(server.mcp.get_prompt("pci_code_review_prompt", {"code_or_diff": "x = 1"}))
+    assert "scan_code_snippet_for_pci" in code.messages[0].content.text
+    arch = asyncio.run(server.mcp.get_prompt("pci_architecture_audit_prompt", {"architecture_description": "web"}))
+    assert "Requirement 1" in arch.messages[0].content.text
+
+
+def test_missing_dataset_error_explains_how_to_build(monkeypatch):
+    monkeypatch.setenv(data_loader.ENV_VAR, os.path.join("does", "not", "exist.json"))
+    with pytest.raises(data_loader.DatasetError, match="scripts/extract_pci.py"):
+        data_loader.load_dataset()

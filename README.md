@@ -11,7 +11,7 @@ An **independent, community-maintained open-source [MCP](https://modelcontextpro
 
 ## Status
 
-Phase 1: the local dataset pipeline is in place. The MCP server is not implemented yet.
+Phase 2: the MCP server is available, with requirement lookup tools and static PCI checks for code, infrastructure config and payment pages.
 
 ## Local setup
 
@@ -39,12 +39,53 @@ Fields such as `frequency`, `automation_potential`, `keywords` and `saq_applicab
 
 The PDFs and the extracted JSON stay on your machine. `.gitignore` keeps them out of Git, and `scripts/preflight_check.py` verifies that.
 
+## Run the MCP server
+
+```bash
+uv run pci-dss-mcp
+```
+
+The server talks MCP over stdio and reads `data/processed/pci_dss_v4_0_1.json`. To use another dataset file, set `PCI_DSS_DATA_PATH`. If no dataset is found, the server stops and explains how to build one.
+
+Add it to your MCP client's configuration (the exact file depends on the client):
+
+```json
+{
+  "mcpServers": {
+    "pci-dss": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/mcp-server-pci-dss-compliance-assistant", "pci-dss-mcp"]
+    }
+  }
+}
+```
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `get_requirement_details` | Full record for a control (`6.4.3`), or the controls under a section (`6.4`) or requirement (`6`) |
+| `search_pci_controls` | Keyword search with filters for requirement, component, frequency and effective date |
+| `get_testing_and_evidence_guide` | Testing procedures grouped by Examine / Interview / Observe / Test, plus evidence types |
+| `generate_saq_checklist` | Markdown checklist for SAQ-A, SAQ-A-EP or SAQ-D (approximate mapping) |
+| `get_related_controls` | Controls a requirement references, and controls that reference it |
+| `list_periodic_tasks` | Controls by schedule: Continuous, Upon change, Quarterly, Semi-annually, Annually |
+| `get_post_march_2025_requirements` | The controls that became mandatory on 31 March 2025 |
+| `scan_code_snippet_for_pci` | PANs, CVV/PIN/track data handling, weak crypto, hardcoded secrets, SQL built from strings |
+| `audit_infrastructure_config` | Dockerfile, docker-compose, Kubernetes, nginx and Terraform misconfigurations |
+| `audit_payment_page_html` | Script integrity (SRI), script inventory and Content-Security-Policy checks for 6.4.3 / 11.6.1 |
+
+Resources: `pci://requirements/overview` and `pci://requirement/{id}`. Prompts: `pci_code_review_prompt` and `pci_architecture_audit_prompt`.
+
+The server is read-only: no file writes, network calls or subprocesses. Scanner output masks PANs (first 6 / last 4) and hides detected secret values. Every finding has a severity, a PCI DSS requirement ID, a description and a remediation step. The scanners are heuristics and can miss issues or flag false positives.
+
 ## Development
 
 Tests use a small synthetic fixture ([tests/fixtures/mock_pci_sample.json](tests/fixtures/mock_pci_sample.json)) with paraphrased mock controls, so CI never needs the copyrighted PDF.
 
 ```bash
-uv run pytest
+uv run pytest                                                            # local dataset, or the fixture if none is built
+PCI_DSS_DATA_PATH=tests/fixtures/mock_pci_sample.json uv run pytest      # what CI runs
 uv run ruff check .
 ```
 

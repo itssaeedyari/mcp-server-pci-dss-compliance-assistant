@@ -1,0 +1,288 @@
+"""MCP server: PCI DSS v4.0.1 lookups, SAQ checklists and static PCI checks for code, infrastructure and payment pages.
+
+Read-only by design: no file writes, network calls or subprocesses. The dataset is read once from disk at startup.
+"""
+
+import functools
+import json
+import sys
+from collections import defaultdict
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
+from mcp.types import ToolAnnotations
+
+from .data_loader import (
+    DatasetError,
+    first_sentence,
+    get_dataset,
+    id_key,
+    normalize_frequency,
+    normalize_id,
+)
+from .scanners import code_scanner, infra_scanner, payment_page
+
+DISCLAIMER = ("Independent community tool, not affiliated with or endorsed by PCI SSC. Results support technical "
+              "readiness only and are not a PCI DSS assessment.")
+SAQ_TYPES = {"A": "SAQ-A", "AEP": "SAQ-A-EP", "D": "SAQ-D", "DMERCHANT": "SAQ-D", "DSP": "SAQ-D",
+             "DSERVICEPROVIDER": "SAQ-D"}
+READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+
+mcp = MCPServer(
+    "pci-dss-compliance-assistant",
+    instructions=("Look up PCI DSS v4.0.1 requirements from a locally built dataset, build SAQ checklists, and run "
+                  "heuristic PCI checks on code, infrastructure config and payment pages. " + DISCLAIMER),
+)
+
+
+def tool(fn):
+    """Register a read-only tool and turn bad-input errors into clear MCP tool errors."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (ValueError, KeyError, DatasetError) as e:
+            raise ToolError(str(e).strip("'\"")) from e
+    mcp.tool(annotations=READ_ONLY)(wrapper)
+    return wrapper
+
+
+def _control(requirement_id: str) -> dict:
+    ds, rid = get_dataset(), normalize_id(requirement_id)
+    if rid not in ds.by_id:
+        raise ValueError(f"No control '{rid}' in the dataset. Use get_requirement_details for sections "
+                         f"(e.g. '6.4') or search_pci_controls to find IDs.")
+    return ds.by_id[rid]
+
+
+def _section_title(prefix: str) -> str | None:
+    ds = get_dataset()
+    rows = ds.descendants(prefix)
+    if not rows:
+        return None
+    return rows[0]["requirement_title"] if "." not in prefix else rows[0]["section_title"]
+
+
+# ---------------------------------------------------------------- Category A: lookups, audit prep, checklists
+
+@tool
+def get_requirement_details(requirement_id: str) -> dict:
+    """Full record for one PCI DSS v4.0.1 control (e.g. '6.4.3'). For a section ('6.4') or principal requirement
+    ('6'), returns a summary list of all controls under it."""
+    ds, rid = get_dataset(), normalize_id(requirement_id)
+    children = ds.descendants(rid)
+    if rid in ds.by_id:
+        record = dict(ds.by_id[rid])
+        if children:
+            record["child_controls"] = [c["id"] for c in children]
+        return record
+    if children:
+        return {"id": rid, "type": "section" if "." in rid else "requirement", "title": _section_title(rid),
+                "control_count": len(children), "controls": [ds.summary(c) for c in children]}
+    hint = " Appendix A (A1-A3) controls are not in this dataset." if requirement_id.strip().upper().startswith("A") \
+        else ""
+    raise ValueError(f"No PCI DSS requirement '{rid}' in the dataset ({len(ds.records)} controls loaded).{hint} "
+                     f"Try search_pci_controls.")
+
+
+@tool
+def search_pci_controls(query: str, requirement_number: int | None = None, component: str | None = None,
+                        frequency: str | None = None, effective_status: str | None = None, limit: int = 10) -> dict:
+    """Keyword search over control IDs, section titles, requirement text, guidance and keywords, with optional
+    filters: requirement_number (1-12), component (e.g. 'Payment Page', 'Database'), frequency (e.g. 'Quarterly'),
+    effective_status ('immediate' or 'post_march_2025'). Returns compact summaries ranked by relevance."""
+    results = get_dataset().search(query, requirement_number=requirement_number, component=component,
+                                   frequency=frequency, effective_status=effective_status, limit=limit)
+    return {"query": query, "count": len(results), "results": results}
+
+
+@tool
+def get_testing_and_evidence_guide(requirement_id: str) -> dict:
+    """Audit preparation for one control: testing procedures grouped by action verb (Examine, Interview, Observe,
+    Test), expected evidence types and frequency."""
+    c = _control(requirement_id)
+    grouped = defaultdict(list)
+    for p in c["testing_procedures"]:
+        grouped[p["action_verb"]].append({"id": p["id"], "procedure": p["procedure"]})
+    return {"id": c["id"], "requirement": c["defined_approach_requirement"], "frequency": c["frequency"],
+            "evidence_types": c["evidence_types"], "procedure_count": len(c["testing_procedures"]),
+            "procedures_by_verb": dict(grouped), "applicability_notes": c["applicability_notes"]}
+
+
+@tool
+def generate_saq_checklist(saq_type: str, requirement_number: int | None = None) -> str:
+    """Markdown checklist of the controls mapped to an SAQ type (SAQ-A, SAQ-A-EP or SAQ-D), optionally for one
+    principal requirement. The SAQ mapping is approximate; confirm scope with the official SAQ and your acquirer."""
+    key = saq_type.upper().replace("SAQ", "").replace("-", "").replace("_", "").replace(" ", "")
+    if key not in SAQ_TYPES:
+        raise ValueError(f"SAQ type '{saq_type}' is not mapped in this dataset. Supported: SAQ-A, SAQ-A-EP, SAQ-D.")
+    saq, ds = SAQ_TYPES[key], get_dataset()
+    rows = [r for r in ds.records if saq in r["saq_applicability"]
+            and (requirement_number is None or r["requirement_number"] == requirement_number)]
+    lines = [f"# {saq} checklist (PCI DSS v4.0.1)", "",
+             "> Approximate mapping from the local dataset. Confirm applicability against the official SAQ and with "
+             "your acquirer or QSA. " + DISCLAIMER, "", f"**{len(rows)} controls**", ""]
+    current = None
+    for r in rows:
+        if r["requirement_number"] != current:
+            current = r["requirement_number"]
+            lines += ["", f"## Requirement {current}: {r['requirement_title']}", ""]
+        flags = [f"Frequency: {r['frequency']}"]
+        if r["effective_date_status"] == "post_march_2025":
+            flags.append("new in v4.0, mandatory since 31 Mar 2025")
+        lines.append(f"- [ ] **{r['id']}** {first_sentence(r['defined_approach_requirement'], 160)} "
+                     f"_({'; '.join(flags)})_")
+    return "\n".join(lines).strip() + "\n"
+
+
+@tool
+def get_related_controls(requirement_id: str) -> dict:
+    """A control plus summaries of the controls it references and the controls that reference it."""
+    ds, c = get_dataset(), _control(requirement_id)
+
+    def describe(ref: str) -> dict:
+        if ref in ds.by_id:
+            return ds.summary(ds.by_id[ref])
+        children = ds.descendants(ref)
+        if children:
+            return {"id": ref, "type": "section", "title": _section_title(ref), "control_count": len(children)}
+        return {"id": ref, "note": "not in the loaded dataset"}
+
+    return {"control": ds.summary(c), "references": [describe(r) for r in c["related_requirements"]],
+            "referenced_by": [ds.summary(ds.by_id[r]) for r in sorted(ds.referenced_by.get(c["id"], []), key=id_key)]}
+
+
+@tool
+def list_periodic_tasks(frequency: str) -> dict:
+    """Controls with a given schedule: Continuous, Upon change, Quarterly, Semi-annually or Annually (e.g. quarterly
+    vulnerability scans, annual penetration tests, six-monthly firewall rule reviews)."""
+    freq, ds = normalize_frequency(frequency), get_dataset()
+    tasks = [ds.summary(r) for r in ds.records if r["frequency"] == freq]
+    return {"frequency": freq, "count": len(tasks), "tasks": tasks}
+
+
+@tool
+def get_post_march_2025_requirements(requirement_number: int | None = None) -> dict:
+    """Controls that were best practice until 31 March 2025 and are mandatory now, for v4.0.1 readiness reviews."""
+    ds = get_dataset()
+    rows = [ds.summary(r) for r in ds.records if r["effective_date_status"] == "post_march_2025"
+            and (requirement_number is None or r["requirement_number"] == requirement_number)]
+    return {"count": len(rows), "note": "Future-dated in PCI DSS v4.0; mandatory since 31 March 2025.",
+            "controls": rows}
+
+
+# ---------------------------------------------------------------- Category B: static analysis
+
+@tool
+def scan_code_snippet_for_pci(code_snippet: str, language: str = "generic") -> dict:
+    """Scan source code for PCI DSS issues: PANs (3.4.1), sensitive authentication data handling (3.3.1/3.3.2),
+    weak crypto (3.5.1/4.2.1), hardcoded secrets and keys (8.6.2/3.6.1/2.2.2) and SQL built from strings (6.2.4).
+    PANs and secret values are masked in the output."""
+    return code_scanner.scan(code_snippet, language)
+
+
+@tool
+def audit_infrastructure_config(config_content: str, config_type: str) -> dict:
+    """Audit a dockerfile, docker-compose, kubernetes, nginx or terraform config for PCI DSS misconfigurations:
+    root/privileged containers, host networking, exposed database/admin ports, weak TLS, missing HSTS and security
+    headers, public or unencrypted storage, open security groups, disabled audit logging, hardcoded secrets."""
+    return infra_scanner.audit(config_content, config_type)
+
+
+@tool
+def audit_payment_page_html(html_or_headers: str) -> dict:
+    """Check payment page HTML and/or HTTP response headers for PCI DSS 6.4.3 and 11.6.1: external scripts without
+    Subresource Integrity, scripts over HTTP, and missing or permissive Content-Security-Policy. Also returns a
+    script inventory."""
+    return payment_page.audit(html_or_headers)
+
+
+# ---------------------------------------------------------------- Resources
+
+@mcp.resource("pci://requirements/overview", mime_type="application/json",
+              description="The 12 principal PCI DSS v4.0.1 requirements with control counts.")
+def requirements_overview() -> str:
+    ds = get_dataset()
+    overview = []
+    for n in range(1, 13):
+        rows = [r for r in ds.records if r["requirement_number"] == n]
+        sections = sorted({".".join(r["id"].split(".")[:2]): r["section_title"] for r in rows}.items(),
+                          key=lambda kv: id_key(kv[0]))
+        overview.append({"requirement_number": n, "title": rows[0]["requirement_title"] if rows else None,
+                         "control_count": len(rows),
+                         "post_march_2025_count": sum(r["effective_date_status"] == "post_march_2025" for r in rows),
+                         "sections": [{"id": k, "title": v} for k, v in sections]})
+    return json.dumps({"total_controls": len(ds.records), "requirements": overview}, indent=2, ensure_ascii=False)
+
+
+@mcp.resource("pci://requirement/{id}", mime_type="application/json",
+              description="Full JSON record for one PCI DSS v4.0.1 control, e.g. pci://requirement/6.4.3.")
+def requirement_resource(id: str) -> str:  # parameter name must match the URI template
+    try:
+        return json.dumps(_control(id), indent=2, ensure_ascii=False)
+    except ValueError as e:
+        raise ResourceError(str(e)) from e
+
+
+# ---------------------------------------------------------------- Prompts
+
+@mcp.prompt(description="Review code or a diff for PCI DSS issues using the scanner and requirement lookups.")
+def pci_code_review_prompt(code_or_diff: str, language: str = "generic") -> str:
+    return f"""Review the code below for PCI DSS v4.0.1 issues.
+
+1. Call `scan_code_snippet_for_pci` with the code and language "{language}". Split files over ~400,000 characters.
+2. For each finding, call `get_requirement_details` with its `pci_requirement_id` to confirm what the requirement says,
+   and `get_testing_and_evidence_guide` if the team needs to prepare audit evidence.
+3. Then review by hand for what the scanner cannot see: where cardholder data enters and leaves, whether PAN is
+   masked when displayed (3.4.1) and unreadable when stored (3.5.1), whether CVV/PIN/track data can reach logs or
+   storage (3.3.1), authentication and access checks (7.2, 8.3), input validation and output encoding (6.2.4), and
+   use of TLS 1.2+ for transmission (4.2.1).
+4. Report a table: severity | location | requirement | issue | fix. Order by severity. Mark scanner findings you
+   believe are false positives and say why.
+5. Never print full PANs, CVVs or secrets. Mask PANs as first 6 / last 4 digits at most.
+
+This is a readiness review, not a PCI DSS assessment.
+
+```{language}
+{code_or_diff}
+```"""
+
+
+@mcp.prompt(description="Evaluate an architecture description against CDE segmentation (Req 1) and data "
+                        "protection (Req 3 and 4).")
+def pci_architecture_audit_prompt(architecture_description: str) -> str:
+    return f"""Evaluate the architecture below against PCI DSS v4.0.1.
+
+1. Identify the cardholder data flow: where PAN and sensitive authentication data enter, are processed, stored and
+   transmitted. List every system in the cardholder data environment (CDE) and every connected-to or
+   security-impacting system.
+2. Segmentation (Requirement 1): use `get_requirement_details` for "1.2", "1.3" and "1.4". Check that network
+   security controls separate the CDE from other networks, that inbound/outbound traffic is limited to what is
+   necessary, and that untrusted networks cannot reach the CDE directly.
+3. Stored data (Requirement 3): check data retention (3.2.1), that SAD is not stored after authorization (3.3.1),
+   masking (3.4.1), PAN rendered unreadable (3.5.1) and key management (3.6, 3.7).
+4. Transmission (Requirement 4): check strong cryptography for PAN over open, public networks (4.2.1) and in
+   end-user messaging (4.2.2).
+5. Use `search_pci_controls` for anything else the design touches (e.g. "third-party service providers",
+   "multi-factor authentication", "audit logs").
+6. Output: a short data-flow summary, the CDE scope, a gap table (requirement | observation | risk | recommendation),
+   and open questions for the architects. Use `audit_infrastructure_config` on any config files you are given.
+
+This is a design review aid, not a PCI DSS assessment.
+
+Architecture description:
+{architecture_description}"""
+
+
+def main() -> None:
+    try:
+        ds = get_dataset()
+    except DatasetError as e:
+        print(f"pci-dss-mcp: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(f"pci-dss-mcp: loaded {len(ds.records)} controls from {ds.source}", file=sys.stderr)
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
