@@ -280,9 +280,6 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it cov
 - **v1.3 — Remote Team Server & Registry**
   - [ ] Support **Streamable HTTP** transport with optional API key / OAuth authentication for centralized team deployments.
   - [ ] Automated multi-arch Docker image publishing to `ghcr.io` on release tags.
-- **v2.0 — Expanded PCI Suite & Auto-Remediation**
-  - [ ] Support for the **PCI Secure Software Standard**, part of the PCI Software Security Framework (SSF).
-  - [ ] Structured unified-diff remediation suggestions for Dockerfile, Nginx, and payment-page CSP/SRI findings.
 
 ## License
 
