@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PCI DSS v4.0.1 enriched control dataset",
+  "description": "Array of PCI DSS v4.0.1 defined-approach requirements (Requirements 1-12) built locally by scripts/extract_pci.py and scripts/enrich_pci.py. Classification fields (evidence_types, frequency, applicable_components, data_elements_in_scope, automation_potential, keywords, saq_applicability) are rule-based approximations, not PCI SSC guidance.",
+  "type": "array",
+  "items": { "$ref": "#/$defs/control" },
+  "$defs": {
+    "control": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "parent_id", "requirement_number", "requirement_title", "section_title",
+        "defined_approach_requirement", "customized_approach_objective", "is_customized_approach_allowed",
+        "effective_date_status", "applicability_notes", "testing_procedures", "evidence_types", "frequency",
+        "applicable_components", "data_elements_in_scope", "automation_potential", "related_requirements",
+        "guidance", "keywords", "saq_applicability"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^\\d{1,2}(\\.\\d{1,2}){1,3}$", "description": "Requirement ID, e.g. 6.4.3" },
+        "parent_id": { "type": ["string", "null"], "pattern": "^\\d{1,2}(\\.\\d{1,2}){0,2}$", "description": "ID with the last segment removed, e.g. 6.4 for 6.4.3; null for top-level" },
+        "requirement_number": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "requirement_title": { "type": "string", "minLength": 1 },
+        "section_title": { "type": "string", "minLength": 1 },
+        "defined_approach_requirement": { "type": "string", "minLength": 1 },
+        "customized_approach_objective": { "type": ["string", "null"], "minLength": 1 },
+        "is_customized_approach_allowed": { "type": "boolean", "description": "true only when customized_approach_objective is not null" },
+        "effective_date_status": { "enum": ["immediate", "post_march_2025"], "description": "post_march_2025 = was a best practice until 31 March 2025" },
+        "applicability_notes": { "type": ["string", "null"], "minLength": 1 },
+        "testing_procedures": { "type": "array", "items": { "$ref": "#/$defs/testing_procedure" } },
+        "evidence_types": {
+          "type": "array", "uniqueItems": true,
+          "items": { "enum": ["Policy/Procedure", "System Configuration", "Interview", "Log Sample", "Observation", "Records/Reports", "Test Result"] }
+        },
+        "frequency": { "enum": ["Continuous", "Upon change", "Quarterly", "Semi-annually", "Annually", "Unspecified"], "description": "Stated interval in the requirement text; otherwise Continuous for always-on technical controls and Unspecified for process controls" },
+        "applicable_components": {
+          "type": "array", "uniqueItems": true, "minItems": 1,
+          "items": { "enum": ["Firewall/Network", "Database", "Web Application", "Payment Page", "CDE", "Authentication/IAM", "Third-Party", "Logging/Monitoring", "Cryptography/Keys", "Endpoint/Anti-Malware", "Physical/Media", "POI Device", "Personnel"] }
+        },
+        "data_elements_in_scope": {
+          "type": "array", "uniqueItems": true, "minItems": 1,
+          "items": { "enum": ["PAN", "SAD", "Encryption Keys", "Audit Logs", "System Config", "Authentication Credentials", "General CDE"] }
+        },
+        "automation_potential": { "enum": ["Code/Static Analysis", "Cloud/Infra Config", "Manual/Process"] },
+        "related_requirements": {
+          "type": "array", "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^\\d{1,2}(\\.\\d{1,2}){1,3}$" }
+        },
+        "guidance": { "type": ["string", "null"], "minLength": 1 },
+        "keywords": { "type": "array", "uniqueItems": true, "minItems": 5, "maxItems": 10, "items": { "type": "string", "minLength": 1 } },
+        "saq_applicability": {
+          "type": "array", "uniqueItems": true, "minItems": 1,
+          "items": { "enum": ["SAQ-A", "SAQ-A-EP", "SAQ-D"] }
+        }
+      }
+    },
+    "testing_procedure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "action_verb", "procedure"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^\\d{1,2}(\\.\\d{1,2}){2,3}(\\.[a-z])?$", "description": "e.g. 6.4.3.a" },
+        "action_verb": { "enum": ["Examine", "Interview", "Observe", "Test"] },
+        "procedure": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

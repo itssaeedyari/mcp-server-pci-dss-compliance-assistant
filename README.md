@@ -11,7 +11,7 @@ An **independent, community-maintained open-source [MCP](https://modelcontextpro
 
 ## Status
 
-Phase 0: project bootstrap. The extraction script (`scripts/extract_pci.py`) and the MCP server are not implemented yet.
+Phase 1: the local dataset pipeline is in place. The MCP server is not implemented yet.
 
 ## Local setup
 
@@ -25,7 +25,17 @@ uv run python scripts/preflight_check.py
 Then build your local knowledge base in two steps:
 
 1. **Download the standard.** Get the free PCI DSS v4.0.1 PDF from the PCI SSC Document Library and save it as `data/raw/PCI-DSS-v4_0_1.pdf`. See [data/raw/README.md](data/raw/README.md) for the link and optional files.
-2. **Run the extractor.** `uv run python scripts/extract_pci.py` builds `data/processed/pci_dss_v4_0_1.json` on your machine.
+2. **Build the dataset.**
+
+   ```bash
+   uv run python scripts/extract_pci.py      # parse the Requirement 1-12 tables from the PDF
+   uv run python scripts/enrich_pci.py       # add metadata, cross-check the workbook, write the report
+   uv run python scripts/validate_dataset.py # check the dataset against data/processed/schema.json
+   ```
+
+   This writes `data/processed/pci_dss_v4_0_1.json` (one record per requirement, format in [schema.json](data/processed/schema.json)) and `data/processed/extraction_report.md`.
+
+Fields such as `frequency`, `automation_potential`, `keywords` and `saq_applicability` come from keyword rules. They help with search and triage, but they are approximations, not PCI SSC guidance. Appendix A (A1-A3) is not included yet.
 
 The PDFs and the extracted JSON stay on your machine. `.gitignore` keeps them out of Git, and `scripts/preflight_check.py` verifies that.
 

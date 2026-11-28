@@ -14,11 +14,9 @@ Everything in this folder except this README is gitignored. PCI SSC documents ar
 
 - [ ] `PCI-DSS-v4_0_1.pdf`: PCI DSS v4.0.1 standard
 
-**Optional** (for enhanced SAQ and transition mapping)
+**Optional**
 
-- [ ] `PCI-DSS-v4_0_1-SAQ-A.pdf`
-- [ ] `PCI-DSS-v4_0_1-SAQ-A-EP.pdf`
-- [ ] `PCI-DSS-v4_0_1-SAQ-D-Merchant.pdf`
-- [ ] `PCI-DSS-v4-0-to-v4-0-1-Summary-of-Changes-r1.pdf`
+- [ ] `Prioritized-Approach-Tool-For-PCI-DSS-v4_0_1.xlsx`: Prioritized Approach Tool, used to cross-check the extracted requirement IDs and titles
+- [ ] `PCI-DSS-v4-0-to-v4-0-1-Summary-of-Changes-r1.pdf`: PCI DSS Summary of Changes, v4.0 to v4.0.1 (reference only)
 
 Check your setup with `uv run python scripts/preflight_check.py`.
