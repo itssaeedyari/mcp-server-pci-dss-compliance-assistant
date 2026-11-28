@@ -15,10 +15,11 @@ CONFIG_TYPES = {
     "kubernetes": "kubernetes", "k8s": "kubernetes",
     "terraform": "terraform", "tf": "terraform", "hcl": "terraform",
 }
-SENSITIVE_PORTS = {22: "SSH", 23: "Telnet", 3306: "MySQL", 5432: "PostgreSQL", 6379: "Redis", 1433: "SQL Server",
+SENSITIVE_PORTS = {21: "FTP", 22: "SSH", 23: "Telnet", 3306: "MySQL", 5432: "PostgreSQL", 6379: "Redis", 1433: "SQL Server",
                    1521: "Oracle", 27017: "MongoDB", 9200: "Elasticsearch", 11211: "Memcached", 3389: "RDP",
                    2375: "Docker API", 5984: "CouchDB"}
-REMOTE_ADMIN_PORTS = {22, 23, 3389, 2375}
+REMOTE_ADMIN_PORTS = {21, 22, 23, 3389, 2375}
+INSECURE_PORTS = {21, 23, 2375}  # plaintext protocols, so 2.2.5 (insecure services) applies as well
 LOCAL_BINDS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 ROOT_USERS = {"root", "0", "0:0", "root:root"}
 
@@ -26,9 +27,11 @@ ROOT_USERS = {"root", "0", "0:0", "root:root"}
 def _port_finding(port: int, where: str, *, line=None, location=None, internet=False, evidence=None) -> dict:
     name = SENSITIVE_PORTS[port]
     if port in REMOTE_ADMIN_PORTS:
-        return finding("high", "2.2.5", f"{name} port {port} exposed {where}.",
-                       "Do not run remote-admin services in containers or expose them publicly; use a bastion/VPN with MFA.",
-                       line=line, location=location, evidence=evidence, related=["1.3.1"])
+        return finding("high", "2.2.4", f"{name} port {port} exposed {where}.",
+                       "Do not run remote-admin or plaintext file-transfer services in containers or expose them "
+                       "publicly; use a bastion/VPN with MFA, and SFTP instead of FTP.",
+                       line=line, location=location, evidence=evidence,
+                       related=(["2.2.5"] if port in INSECURE_PORTS else []) + ["1.3.1"])
     return finding("high" if internet else "medium", "1.3.1", f"{name} port {port} exposed {where}.",
                    "Keep databases and caches on internal networks only; allow just the application tier through "
                    "network security controls.", line=line, location=location, evidence=evidence,
@@ -320,17 +323,17 @@ def _terraform(text: str) -> list[dict]:
         loc, line = f"{rtype}.{rname}", text.count("\n", 0, m.start()) + 1
         acl = _attr(body, "acl")
         if acl in ("public-read", "public-read-write", "authenticated-read"):
-            out.append(finding("high", "1.3.1", f"Storage bucket ACL is '{acl}' (publicly readable).",
+            out.append(finding("high", "1.4.4", f"Storage bucket ACL is '{acl}' (publicly readable).",
                                "Use a private ACL and an S3 public access block.", location=loc, line=line,
                                related=["7.2.1"]))
         if rtype == "aws_s3_bucket_public_access_block":
             off = [a for a in ("block_public_acls", "block_public_policy", "ignore_public_acls",
                                "restrict_public_buckets") if _attr(body, a) == "false"]
             if off:
-                out.append(finding("high", "1.3.1", f"S3 public access block disabled: {', '.join(off)}.",
+                out.append(finding("high", "1.4.4", f"S3 public access block disabled: {', '.join(off)}.",
                                    "Set all four public access block settings to true.", location=loc, line=line))
         if re.search(r'"Principal"\s*:\s*"\*"|identifiers\s*=\s*\[\s*"\*"\s*\]', body):
-            out.append(finding("high", "1.3.1", "Resource policy grants access to any principal (*).",
+            out.append(finding("high", "1.4.4", "Resource policy grants access to any principal (*).",
                                "Restrict the policy to specific accounts/roles.", location=loc, line=line,
                                related=["7.2.1"]))
         if (attr := ENCRYPTION_ATTR.get(rtype)) and _attr(body, attr) != "true":
@@ -338,7 +341,7 @@ def _terraform(text: str) -> list[dict]:
                                f"Set {attr} = true (with a customer-managed KMS key where possible).",
                                location=loc, line=line))
         if rtype in ("aws_db_instance", "aws_rds_cluster") and _attr(body, "publicly_accessible") == "true":
-            out.append(finding("high", "1.3.1", "Database is publicly accessible.",
+            out.append(finding("high", "1.4.4", "Database is publicly accessible.",
                                "Set publicly_accessible = false and place it in private subnets.", location=loc,
                                line=line))
         rules = [body] if rtype in ("aws_security_group_rule", "aws_vpc_security_group_ingress_rule") else []
@@ -356,10 +359,14 @@ def _terraform(text: str) -> list[dict]:
             out.append(finding("high", "10.2.1", "CloudTrail logging is disabled.",
                                "Set enable_logging = true (and is_multi_region_trail = true).", location=loc,
                                line=line))
-        for lm in re.finditer(r"^\s*(logging_enabled|enable_audit_logging|audit_logging|enable_log_file_validation)"
-                              r"\s*=\s*false", body, re.MULTILINE):
+        for lm in re.finditer(r"^\s*(logging_enabled|enable_audit_logging|audit_logging)\s*=\s*false", body,
+                              re.MULTILINE):
             out.append(finding("medium", "10.2.1", f"Audit logging setting {lm.group(1)} is false.",
                                f"Set {lm.group(1)} = true.", location=loc, line=line))
+        if re.search(r"^\s*enable_log_file_validation\s*=\s*false", body, re.MULTILINE):
+            out.append(finding("medium", "10.3.4", "Log file validation is disabled, so changes to audit logs would "
+                               "go undetected.", "Set enable_log_file_validation = true.", location=loc, line=line,
+                               related=["10.2.1"]))
     return out
 
 

@@ -175,10 +175,10 @@ Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_descri
 ```json
 {
   "severity": "critical",
-  "pci_requirement_id": "3.4.1",
+  "pci_requirement_id": "3.5.1",
   "issue_description": "Unmasked PAN found in code, data or a comment.",
   "remediation_step": "Remove the PAN. Never hardcode or log full PANs; ...",
-  "related_requirement_ids": ["3.5.1"],
+  "related_requirement_ids": ["3.4.1"],
   "line": 3,
   "evidence": "<scanned_artifact>card = \"453914******6467\"</scanned_artifact>"
 }
@@ -194,13 +194,13 @@ Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_descri
   "summary": {
     "total": 15,
     "by_severity": {"critical": 1, "high": 9, "medium": 2, "low": 3},
-    "by_requirement": {"1.3.1": 1, "2.2.1": 3, "2.2.5": 1, "2.2.6": 1, "3.4.1": 1, "4.2.1": 2, "6.2.4": 4,
+    "by_requirement": {"1.3.1": 1, "2.2.1": 3, "2.2.4": 1, "2.2.6": 1, "3.5.1": 1, "4.2.1": 2, "6.2.4": 4,
                        "6.4.3": 1, "8.6.2": 1}
   },
   "gap_analysis": [
     {
       "severity": "critical",
-      "pci_requirement_id": "3.4.1",
+      "pci_requirement_id": "3.5.1",
       "issue_description": "Unmasked PAN found in code, data or a comment.",
       "remediation_step": "Remove the PAN. Never hardcode or log full PANs; ...",
       "occurrence_count": 1,

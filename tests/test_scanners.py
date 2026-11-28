@@ -31,14 +31,15 @@ def test_pan_is_detected_and_never_echoed():
     code = f'card = "{REAL_PAN[:4]} {REAL_PAN[4:8]} {REAL_PAN[8:12]} {REAL_PAN[12:]}"  # customer card\nlog({REAL_PAN})'
     report = server.scan_code_snippet_for_pci(code, "python")
     out = json.dumps(report)
-    assert ids(report).count("3.4.1") == 2 and report["findings"][0]["severity"] == "critical"
+    assert ids(report).count("3.5.1") == 2 and report["findings"][0]["severity"] == "critical"
+    assert report["findings"][0]["related_requirement_ids"] == ["3.4.1"]
     assert REAL_PAN not in out and REAL_PAN[:4] + " " + REAL_PAN[4:8] not in out
     assert f"{REAL_PAN[:6]}******{REAL_PAN[-4:]}" in out
 
 
 def test_test_card_numbers_are_low_severity():
     report = server.scan_code_snippet_for_pci('STRIPE_TEST_CARD = "4242424242424242"')
-    assert [(f["severity"], f["pci_requirement_id"]) for f in report["findings"]] == [("low", "3.4.1")]
+    assert [(f["severity"], f["pci_requirement_id"]) for f in report["findings"]] == [("low", "3.5.1")]
     assert "4242424242424242" not in json.dumps(report)
 
 
@@ -134,7 +135,12 @@ def test_hash_advice_requires_keyed_hash_for_card_numbers():
 def test_dockerfile_root_and_ports():
     report = server.audit_infrastructure_config("FROM python:3.12-slim\nEXPOSE 22 8080\nCMD python app.py",
                                                 "Dockerfile")
-    assert {"2.2.1", "2.2.5"} <= set(ids(report))
+    assert {"2.2.1", "2.2.4"} <= set(ids(report))
+    ssh = next(f for f in report["findings"] if f["pci_requirement_id"] == "2.2.4")
+    assert ssh["related_requirement_ids"] == ["1.3.1"]
+    plaintext = server.audit_infrastructure_config("FROM python:3.12\nUSER app\nEXPOSE 21 23", "Dockerfile")
+    assert [(f["pci_requirement_id"], f["related_requirement_ids"]) for f in plaintext["findings"]
+            if f["pci_requirement_id"] == "2.2.4"] == [("2.2.4", ["2.2.5", "1.3.1"])] * 2
     ok = server.audit_infrastructure_config("FROM build AS b\nUSER root\nFROM python:3.12\nUSER app\nCMD x", "docker")
     assert "2.2.1" not in ids(ok)
 
@@ -243,12 +249,19 @@ resource "aws_ebs_volume" "data" {
   size = 10
 }
 resource "aws_cloudtrail" "main" {
-  name           = "trail"
-  enable_logging = false
+  name                       = "trail"
+  enable_logging             = false
+  enable_log_file_validation = false
+}
+resource "aws_db_instance" "cards" {
+  publicly_accessible = true
+  storage_encrypted   = true
 }
 """
     found = ids(server.audit_infrastructure_config(tf, "terraform"))
-    assert found.count("1.3.1") == 2 and "3.5.1" in found and "10.2.1" in found
+    # Public bucket and public database: 1.4.4; open security-group ingress: 1.3.1.
+    assert found.count("1.4.4") == 2 and found.count("1.3.1") == 1 and "3.5.1" in found
+    assert "10.2.1" in found and "10.3.4" in found
 
 
 def test_unsupported_config_type():

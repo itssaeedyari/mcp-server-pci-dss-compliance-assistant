@@ -239,7 +239,7 @@ for f in docker["findings"]:
     finding_row(f)
 tool("scan_code_snippet_for_pci", "  python")
 for f in code["findings"]:
-    finding_row(f, evidence=f["pci_requirement_id"] in ("3.4.1", "8.6.2"))
+    finding_row(f, evidence=f["issue_description"].startswith("Unmasked PAN") or f["pci_requirement_id"] == "8.6.2")
 frame(1900)
 out("")
 you("Check ./my-shop for PCI DSS gaps")

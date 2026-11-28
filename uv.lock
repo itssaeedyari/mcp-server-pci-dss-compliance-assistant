@@ -669,7 +669,7 @@ cli = [
 
 [[package]]
 name = "mcp-server-pci-dss-compliance-assistant"
-version = "1.0.0"
+version = "1.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "fastembed" },

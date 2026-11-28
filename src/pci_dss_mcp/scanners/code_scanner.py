@@ -92,14 +92,15 @@ def scan_pans(lines: list[str]) -> list[dict]:
     for no, line in enumerate(lines, 1):
         for _, digits in iter_pans(line):
             if digits in TEST_PANS:
-                out.append(finding("low", "3.4.1", "Public test card number in source.",
+                out.append(finding("low", "3.5.1", "Public test card number in source.",
                                    "Fine for test fixtures; make sure real PANs never appear in code, logs or comments.",
                                    line=no, evidence=line))
             else:
-                out.append(finding("critical", "3.4.1", "Unmasked PAN found in code, data or a comment.",
+                # A PAN in code, data or logs is stored account data (3.5.1); 3.4.1 covers masking on display.
+                out.append(finding("critical", "3.5.1", "Unmasked PAN found in code, data or a comment.",
                                    "Remove the PAN. Never hardcode or log full PANs; mask on display (first 6/last 4 at "
                                    "most) and store only tokens or strongly encrypted values.",
-                                   line=no, evidence=line, related=["3.5.1"]))
+                                   line=no, evidence=line, related=["3.4.1"]))
     return out
 
 

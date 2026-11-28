@@ -58,7 +58,7 @@ def all_files(report: dict) -> set[str]:
 
 def test_routes_files_to_the_right_scanners(repo):
     report = server.audit_directory(str(repo))
-    assert {"3.4.1", "6.2.4", "8.6.2", "2.2.5", "2.2.1", "4.2.1", "1.3.1", "6.4.3"} <= requirement_ids(report)
+    assert {"3.5.1", "6.2.4", "8.6.2", "2.2.4", "2.2.1", "4.2.1", "1.3.1", "6.4.3"} <= requirement_ids(report)
     wrapped = {f"<{UNTRUSTED_TAG}>{p}</{UNTRUSTED_TAG}>" for p in
                ("app/payments.py", ".env.production", "Dockerfile", "deploy/docker-compose.yml", "deploy/k8s.yaml",
                 "deploy/nginx.conf", "infra/main.tf", "web/checkout.html")}

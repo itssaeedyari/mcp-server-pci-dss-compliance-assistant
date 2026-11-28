@@ -85,7 +85,7 @@ def test_code_scan_flags_and_masks_test_card():
         return res.content[0].text, payload(res)
 
     raw, report = run(scenario)
-    assert "3.4.1" in [f["pci_requirement_id"] for f in report["findings"]]
+    assert "3.5.1" in [f["pci_requirement_id"] for f in report["findings"]]
     assert "4111 1111 1111 1111" not in raw and "4111111111111111" not in raw
     assert "411111******1111" in raw
 
