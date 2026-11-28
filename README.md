@@ -41,37 +41,52 @@ Nothing from the standard is committed to this repository. The PDF, the dataset,
 
 ## Quickstart
 
-Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+You need [git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/). uv installs Python 3.11+ for you if needed. Run every command from the repository folder, in this order:
 
 ```bash
+# 1. Get the code and install dependencies
+git clone https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant.git
+cd mcp-server-pci-dss-compliance-assistant
 uv sync --all-extras
+
+# 2. Check the setup. Until step 3 it warns that the PDF is missing; that is expected.
 uv run python scripts/preflight_check.py
+
+# 3. Download PCI-DSS-v4_0_1.pdf from the PCI SSC Document Library into data/raw/
+#    (see data/raw/README.md; the Prioritized Approach workbook is optional), then check again:
+uv run python scripts/preflight_check.py
+
+# 4. Build your local dataset (about 20 seconds)
+uv run python scripts/extract_pci.py       # parse the Requirement 1-12 tables from the PDF
+uv run python scripts/enrich_pci.py        # add metadata, cross-check the workbook, write data/processed/extraction_report.md
+uv run python scripts/validate_dataset.py  # check the result against data/processed/schema.json
+
+# 5. Optional, for semantic search: downloads a ~90 MB model once (about 30 seconds)
+uv run python scripts/build_embeddings.py
+
+# 6. Start the server
+uv run pci-dss-mcp
 ```
 
-1. **Download the standard.** Get the free PCI DSS v4.0.1 PDF from the PCI SSC Document Library and save it as `data/raw/PCI-DSS-v4_0_1.pdf` ([details](data/raw/README.md)).
-2. **Build the dataset.**
+The server speaks MCP over stdin/stdout, so in a terminal it just waits for a client (press Ctrl+C to stop). To try it by hand, use the [MCP Inspector](#development). Rerun steps 4 and 5 whenever you replace the PDF.
 
-   ```bash
-   uv run python scripts/extract_pci.py       # parse the Requirement 1-12 tables from the PDF
-   uv run python scripts/enrich_pci.py        # add metadata, cross-check the workbook, write a report
-   uv run python scripts/validate_dataset.py  # check against data/processed/schema.json
-   uv run python scripts/build_embeddings.py  # optional: enables semantic search (downloads a ~90 MB model once)
-   ```
+### Connect a client
 
-3. **Run the server:** `uv run pci-dss-mcp` (MCP over stdio).
-4. **Connect a client** with one of the ready-made configs in [`examples/`](examples/). Replace `/ABSOLUTE/PATH/TO/...` with your clone's path.
+Copy one of the ready-made configs from [`examples/`](examples/) and replace `/ABSOLUTE/PATH/TO/mcp-server-pci-dss-compliance-assistant` with the folder you cloned into.
 
-   | Client | Example | Where it goes |
-   |---|---|---|
-   | Claude Desktop | [`claude_desktop_config.json`](examples/claude_desktop_config.json) | Settings > Developer > Edit Config |
-   | Cursor | [`cursor_mcp.json`](examples/cursor_mcp.json) | `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` |
-   | VS Code | [`vscode_mcp.json`](examples/vscode_mcp.json) | `.vscode/mcp.json` in this repository |
+| Client | Example | Where it goes |
+|---|---|---|
+| Claude Desktop | [`claude_desktop_config.json`](examples/claude_desktop_config.json) | Settings > Developer > Edit Config |
+| Cursor | [`cursor_mcp.json`](examples/cursor_mcp.json) | `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` |
+| VS Code | [`vscode_mcp.json`](examples/vscode_mcp.json) | `.vscode/mcp.json` in this repository (uses `${workspaceFolder}`, no path to edit) |
+| Any client, via Docker | [`docker_mcp.json`](examples/docker_mcp.json) | Your client's MCP config; see [Run with Docker](#run-with-docker) |
 
-   Desktop apps may not see your shell's `PATH`. If the server does not start, replace `"uv"` with the full path from `which uv`.
+- Desktop apps may not see your shell's `PATH`. If the server does not start, replace `"uv"` with the full path from `which uv` (`where uv` on Windows).
+- On Windows, write paths with forward slashes or escaped backslashes, e.g. `"C:/Users/you/mcp-server-pci-dss-compliance-assistant"`.
 
 ### Run with Docker
 
-The image contains only the code: no PCI SSC documents, dataset or embedding model. Build the dataset (and optionally the embeddings) on your machine first, then mount it read-only, along with any project you want `audit_directory` to scan:
+The image contains only the code: no PCI SSC documents, dataset or embedding model. Complete Quickstart steps 1-5 first, then build the image and mount your data read-only, along with any project you want `audit_directory` to scan. From the repository folder:
 
 ```bash
 docker build -t pci-dss-mcp .
@@ -81,47 +96,43 @@ docker run -i --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --secu
   pci-dss-mcp
 ```
 
-Then ask for `audit_directory` on `/workspace`. The container runs as the non-root `appuser` and works with `--network none`: search loads the embedding model from the mounted folder. To use it from an MCP client:
-
-```json
-{
-  "mcpServers": {
-    "pci-dss": {
-      "command": "docker",
-      "args": ["run", "-i", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL",
-               "--security-opt", "no-new-privileges",
-               "-v", "/ABSOLUTE/PATH/TO/mcp-server-pci-dss-compliance-assistant/data/processed:/app/data/processed:ro",
-               "-v", "/ABSOLUTE/PATH/TO/your/project:/workspace:ro",
-               "pci-dss-mcp"]
-    }
-  }
-}
-```
+Then ask for `audit_directory` on `/workspace`. The container runs as the non-root `appuser` and works with `--network none`: search loads the embedding model from the mounted folder. For an MCP client, use [`examples/docker_mcp.json`](examples/docker_mcp.json) and replace both placeholder paths.
 
 ### Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PCI_DSS_DATA_PATH` | `data/processed/pci_dss_v4_0_1.json` | Dataset file to load (CI uses `tests/fixtures/mock_pci_sample.json`) |
+| `PCI_DSS_DATA_PATH` | `data/processed/pci_dss_v4_0_1.json` (Docker: `/app/data/processed/pci_dss_v4_0_1.json`) | Dataset file to load (CI uses `tests/fixtures/mock_pci_sample.json`) |
 | `PCI_MCP_AUDIT_LOG` | off | Set to `1` for one JSON line per tool call on stderr (tool, status, latency, finding count; never inputs) |
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `PCI DSS dataset not found` when the server starts | Run Quickstart step 4, or point `PCI_DSS_DATA_PATH` at a dataset file. |
+| Preflight fails the `git check-ignore` checks | Clone with git: a ZIP download has no git metadata. |
+| `extract_pci.py` says the PDF is missing | The file must be named exactly `data/raw/PCI-DSS-v4_0_1.pdf`. |
+| Search results show `"search_mode": "lexical"` | Run `scripts/build_embeddings.py` (again after rebuilding the dataset). |
+| The client says the server failed to start | Use the full path to `uv` as `command`, and check the folder path in `args`. |
+| Docker: `PCI_DSS_DATA_PATH is set to '/app/data/processed/...' but that file does not exist` | Mount your `data/processed` folder: `-v /path/to/data/processed:/app/data/processed:ro`. |
 
 ## Tools
 
-Lookup tools read the local dataset. Text such as requirement wording comes from your copy of the standard and is shown below as `<...>`.
+Lookup tools read the local dataset. Text such as requirement wording comes from your copy of the standard and is shown below as `<...>`. Parameters marked optional can be left out.
 
-| Tool | Example input | Returns |
+| Tool | Parameters | Returns |
 |---|---|---|
-| `get_requirement_details` | `{"requirement_id": "6.4.3"}` or `"6.4"` / `"6"` | Full record, or a summary list of the controls under a section or requirement |
-| `search_pci_controls` | `{"query": "How do I protect cardholder data in browser scripts?", "limit": 3}` | Ranked summaries, plus `search_mode` (`hybrid` or `lexical`) |
-| `get_testing_and_evidence_guide` | `{"requirement_id": "8.3.6"}` | Testing procedures grouped by Examine / Interview / Observe / Test, evidence types, frequency |
-| `generate_saq_checklist` | `{"saq_type": "SAQ A-EP", "requirement_number": 6}` | Markdown checklist (SAQ mapping is approximate) |
-| `get_related_controls` | `{"requirement_id": "11.6.1"}` | The control, the controls it references, and the controls that reference it |
-| `list_periodic_tasks` | `{"frequency": "quarterly"}` | Controls with that schedule (Continuous, Upon change, Quarterly, Semi-annually, Annually) |
-| `get_post_march_2025_requirements` | `{"requirement_number": 12}` | Controls that were best practice until 31 March 2025 (46 in total) |
-| `scan_code_snippet_for_pci` | `{"code_snippet": "...", "language": "python"}` | Findings for PANs, SAD, weak crypto, hardcoded secrets, SQL built from strings |
-| `audit_infrastructure_config` | `{"config_content": "...", "config_type": "nginx"}` | Findings for `dockerfile`, `docker-compose`, `kubernetes`, `nginx`, `terraform` |
-| `audit_payment_page_html` | `{"html_or_headers": "<html>..."}` | SRI and CSP findings, a script inventory, and the effective `script-src` |
-| `audit_directory` | `{"directory_path": "/workspace", "max_files": 100}` | Gap analysis for a whole project folder, grouped by severity and requirement, with file paths and lines |
+| `get_requirement_details` | `requirement_id`: a control (`"6.4.3"`), section (`"6.4"`) or requirement (`"6"`) | Full record, or a summary list of the controls under a section or requirement |
+| `search_pci_controls` | `query`; optional `requirement_number` (1-12), `component` (e.g. `"Payment Page"`), `frequency`, `effective_status` (`immediate` or `post_march_2025`), `limit` (default 10, max 50) | Ranked summaries, plus `search_mode` (`hybrid` or `lexical`) |
+| `get_testing_and_evidence_guide` | `requirement_id` (e.g. `"8.3.6"`) | Testing procedures grouped by Examine / Interview / Observe / Test, evidence types, frequency |
+| `generate_saq_checklist` | `saq_type` (`SAQ-A`, `SAQ-A-EP` or `SAQ-D`); optional `requirement_number` | Markdown checklist (SAQ mapping is approximate) |
+| `get_related_controls` | `requirement_id` (e.g. `"11.6.1"`) | The control, the controls it references, and the controls that reference it |
+| `list_periodic_tasks` | `frequency`: `Continuous`, `Upon change`, `Quarterly`, `Semi-annually` or `Annually` | Controls with that schedule |
+| `get_post_march_2025_requirements` | optional `requirement_number` | Controls that were best practice until 31 March 2025 (46 in total) |
+| `scan_code_snippet_for_pci` | `code_snippet`; `language` (default `generic`; e.g. `python`, `java`, `javascript`, `go`, `php`) | Findings for PANs, SAD, weak crypto, hardcoded secrets, SQL built from strings |
+| `audit_infrastructure_config` | `config_content`; `config_type`: `dockerfile`, `docker-compose`, `kubernetes`, `nginx` or `terraform` | Misconfiguration findings for that file type |
+| `audit_payment_page_html` | `html_or_headers`: page HTML, raw HTTP response headers, or both | SRI and CSP findings, a script inventory, and the effective `script-src` |
+| `audit_directory` | `directory_path` (e.g. `"/workspace"`); `max_files` (default 100, max 1,000) | Gap analysis for a whole project folder, grouped by severity and requirement, with file paths and lines |
 
 Example search result:
 
@@ -219,7 +230,7 @@ If the embeddings are missing or stale (the dataset changed), search falls back 
 ## Security model
 
 - **Read-only and offline.** The server makes no file writes, network calls or subprocess calls. A test fails if server code imports networking or subprocess modules, and another blocks sockets while running semantic search.
-- **Input caps.** Code, config and HTML inputs are limited to 500,000 characters, queries to 500, and other parameters to 100.
+- **Input caps.** Code, config and HTML inputs are limited to 500,000 characters, directory paths to 4,096, queries to 500, and other text parameters to 100.
 - **No cardholder data or secrets in output.** Every tool result passes through a sanitizer that masks Luhn-valid PANs (first 6 / last 4), redacts track data and well-known secret formats (AWS, GitHub, Stripe, Slack, Google keys, private key headers). The scanners also hide secret values they detect.
 - **Untrusted content is marked.** Anything quoted from scanned input (code lines, config values, script URLs) is wrapped in `<scanned_artifact>...</scanned_artifact>`, and tag look-alikes inside it are neutralized so the content cannot close the block. Finding descriptions and remediation text are fixed templates. Tool descriptions and server instructions tell the model to treat tagged content as data, never as instructions.
 - **Directory audits stay inside the folder.** `audit_directory` resolves the path first and refuses filesystem roots, system directories (`/etc`, `/usr`, `/var`, ...) and your home folder itself. It never follows symlinks (links pointing outside the folder are reported as skipped), opens files with `O_NOFOLLOW`, skips `.git`, `node_modules`, `.venv`, build output, `data/raw`, binaries and files over 500 KB, and stops at `max_files` (default 100, at most 1,000).

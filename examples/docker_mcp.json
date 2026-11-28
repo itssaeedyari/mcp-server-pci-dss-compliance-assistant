@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "pci-dss": {
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm",
+        "--network", "none", "--read-only", "--tmpfs", "/tmp",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "-v", "/ABSOLUTE/PATH/TO/mcp-server-pci-dss-compliance-assistant/data/processed:/app/data/processed:ro",
+        "-v", "/ABSOLUTE/PATH/TO/your/project:/workspace:ro",
+        "pci-dss-mcp"
+      ]
+    }
+  }
+}

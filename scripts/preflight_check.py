@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 0 preflight: Python version, repo layout, copyright-safe .gitignore rules, source PDF."""
+"""Setup check: Python version, repo layout, copyright-safe .gitignore rules, source PDF."""
 
 import subprocess
 import sys
@@ -69,10 +69,10 @@ def main():
     elif not has_pdf:
         print(
             "\nNext step: download PCI DSS v4.0.1 from https://www.pcisecuritystandards.org/document_library/\n"
-            f"and save it as {PDF} (see data/raw/README.md), then start Phase 1."
+            f"and save it as {PDF} (see data/raw/README.md), then run this check again."
         )
     else:
-        print("Ready for Phase 1: run `uv run python scripts/extract_pci.py`.")
+        print("Ready to build the dataset: run `uv run python scripts/extract_pci.py` (README Quickstart step 4).")
     return 1 if failed else 0
 
 

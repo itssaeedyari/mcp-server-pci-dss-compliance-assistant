@@ -269,8 +269,12 @@ def enrich(c, known_ids):
 
 def read_workbook():
     """IDs, section titles and requirement titles from the 'Prioritized Approach Milestones' sheet."""
+    import warnings
+
     import openpyxl
 
+    # The workbook uses an Excel data-validation extension openpyxl cannot read; it is irrelevant here.
+    warnings.filterwarnings("ignore", message="Data Validation extension", module="openpyxl")
     wb = openpyxl.load_workbook(XLSX, read_only=True, data_only=True)
     ids, sections, titles, typos = {}, {}, {}, []
     for (cell,) in wb["Prioritized Approach Milestones"].iter_rows(values_only=True, max_col=1):
