@@ -272,7 +272,7 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it cov
 - **v1.1 — CI/CD & AST Precision**
   - [ ] Upgrade `code_scanner` with AST / `tree-sitter` analysis for Python, JS/TS, and Go to reduce false positives.
   - [ ] Add **SARIF v2.1.0** output export to `audit_directory` for native GitHub Code Scanning integration.
-  - [ ] Optional parser for official SAQ PDFs (`SAQ-A`, `SAQ-A-EP`, `SAQ-C`, `SAQ-D`) in `data/raw/` for exact SAQ question mapping.
+  - [ ] Optional: read requirement IDs from official SAQ PDFs you download into `data/raw/` (SAQ A, A-EP, D for Merchants, D for Service Providers) for exact SAQ checklists; fall back to the approximate mapping when they are missing.
 - **v1.2 — Cross-Framework Mappings & CDE Scoping**
   - [ ] Cross-map PCI DSS v4.0.1 controls to **OWASP ASVS**, **NIST 800-53**, and **ISO 27001**.
   - [ ] Add a CDE segmentation & scope analyzer for `docker-compose` and Terraform topologies.
