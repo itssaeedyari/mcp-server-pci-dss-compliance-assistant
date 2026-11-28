@@ -14,7 +14,7 @@ An **independent, community-maintained open-source [MCP](https://modelcontextpro
 ## What it does
 
 - **Look up the standard:** fetch any of the 249 Requirement 1-12 controls, search them in plain language, group testing procedures for audit prep, list periodic tasks and the controls that became mandatory on 31 March 2025, and build SAQ checklists.
-- **Check your code and config:** flag PANs, CVV/PIN/track data handling, weak crypto, hardcoded secrets and SQL built from strings in source code; root/privileged containers, exposed ports, weak TLS, public or unencrypted storage and disabled audit logging in Dockerfile, docker-compose, Kubernetes, nginx and Terraform; and missing SRI or weak CSP on payment pages (6.4.3 / 11.6.1).
+- **Check your code and config:** flag PANs, card-number variables written to logs, CVV/PIN/track data handling, weak crypto, hardcoded secrets and SQL built from strings in source code; root/privileged containers, exposed ports, weak TLS, public or unencrypted storage and disabled audit logging in Dockerfile, docker-compose, Kubernetes, nginx and Terraform (AWS resources); and missing SRI or weak CSP on payment pages (6.4.3 / 11.6.1).
 - **Audit a whole project:** `audit_directory` walks a local folder read-only, sends each file to the right scanner and returns one gap analysis grouped by severity and PCI DSS requirement.
 
 ## Architecture
@@ -80,7 +80,7 @@ Copy one of the ready-made configs from [`examples/`](examples/) and replace `/A
 |---|---|---|
 | Claude Desktop | [`claude_desktop_config.json`](examples/claude_desktop_config.json) | Settings > Developer > Edit Config |
 | Cursor | [`cursor_mcp.json`](examples/cursor_mcp.json) | `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` |
-| VS Code | [`vscode_mcp.json`](examples/vscode_mcp.json) | `.vscode/mcp.json` in this repository (uses `${workspaceFolder}`, no path to edit) |
+| VS Code | [`vscode_mcp.json`](examples/vscode_mcp.json) | `.vscode/mcp.json` in this repository (uses `${workspaceFolder}`, no path to edit). To use it in your other projects, run **MCP: Open User Configuration** and add the same entry with the absolute path instead of `${workspaceFolder}` |
 | Any client, via Docker | [`docker_mcp.json`](examples/docker_mcp.json) | Your client's MCP config; see [Run with Docker](#run-with-docker) |
 
 - Desktop apps may not see your shell's `PATH`. If the server does not start, replace `"uv"` with the full path from `which uv` (`where uv` on Windows).
@@ -120,7 +120,10 @@ Then ask for `audit_directory` on `/workspace`. The container runs as the non-ro
 | `extract_pci.py` says the PDF is missing | The file must be named exactly `data/raw/PCI-DSS-v4_0_1.pdf`. |
 | Search results show `"search_mode": "lexical"` | Run `scripts/build_embeddings.py` (again after rebuilding the dataset). |
 | The client says the server failed to start | Use the full path to `uv` as `command`, and check the folder path in `args`. |
-| Docker: `PCI_DSS_DATA_PATH is set to '/app/data/processed/...' but that file does not exist` | Mount your `data/processed` folder: `-v /path/to/data/processed:/app/data/processed:ro`. |
+| Docker: `PCI_DSS_DATA_PATH is set to '/app/data/processed/...', but that file does not exist` | Mount your `data/processed` folder: `-v /path/to/data/processed:/app/data/processed:ro`. |
+| `audit_directory`: `directory_path does not exist or cannot be resolved` | Check the path. In Docker, pass the container path (`/workspace`), not the folder's path on your machine. |
+| `audit_directory`: `Refusing to scan ...: it is a system or home root` | Point it at a project folder. Exact system paths (`/etc`, `/var`, ...), the filesystem root and your home folder itself are refused; subfolders such as `/var/www` are fine. |
+| `audit_directory` reports `"truncated": true` | Raise `max_files` (up to 1,000) or audit subfolders separately. |
 
 ## Tools
 
@@ -131,12 +134,12 @@ Lookup tools read the local dataset. Text such as requirement wording comes from
 | `get_requirement_details` | `requirement_id`: a control (`"6.4.3"`), section (`"6.4"`) or requirement (`"6"`) | Full record, or a summary list of the controls under a section or requirement |
 | `search_pci_controls` | `query`; optional `requirement_number` (1-12), `component` (e.g. `"Payment Page"`), `frequency`, `effective_status` (`immediate` or `post_march_2025`), `limit` (default 10, max 50) | Ranked summaries, plus `search_mode` (`hybrid` or `lexical`) |
 | `get_testing_and_evidence_guide` | `requirement_id` (e.g. `"8.3.6"`) | Testing procedures grouped by Examine / Interview / Observe / Test, evidence types, frequency |
-| `generate_saq_checklist` | `saq_type` (`SAQ-A`, `SAQ-A-EP` or `SAQ-D`); optional `requirement_number` | Markdown checklist (SAQ mapping is approximate) |
+| `generate_saq_checklist` | `saq_type` (`SAQ-A`, `SAQ-A-EP` or `SAQ-D`); optional `requirement_number` | Markdown checklist (SAQ mapping is approximate; `SAQ-D` lists every control, including the 16 that apply only to service providers) |
 | `get_related_controls` | `requirement_id` (e.g. `"11.6.1"`) | The control, the controls it references, and the controls that reference it |
 | `list_periodic_tasks` | `frequency`: `Continuous`, `Upon change`, `Quarterly`, `Semi-annually` or `Annually` | Controls with that schedule |
-| `get_post_march_2025_requirements` | optional `requirement_number` | Controls that were best practice until 31 March 2025 (46 in total) |
-| `scan_code_snippet_for_pci` | `code_snippet`; `language` (default `generic`; e.g. `python`, `java`, `javascript`, `go`, `php`) | Findings for PANs, SAD, weak crypto, hardcoded secrets, SQL built from strings |
-| `audit_infrastructure_config` | `config_content`; `config_type`: `dockerfile`, `docker-compose`, `kubernetes`, `nginx` or `terraform` | Misconfiguration findings for that file type |
+| `get_post_march_2025_requirements` | optional `requirement_number` | Controls that were best practice until 31 March 2025 (46 in Requirements 1-12) |
+| `scan_code_snippet_for_pci` | `code_snippet`; `language` (default `generic`; e.g. `python`, `java`, `javascript`, `go`, `php`) | Findings for PANs, card numbers written to logs, SAD, weak crypto, hardcoded secrets, SQL built from strings |
+| `audit_infrastructure_config` | `config_content`; `config_type`: `dockerfile`, `docker-compose`, `kubernetes`, `nginx` or `terraform` (AWS resources only) | Misconfiguration findings for that file type |
 | `audit_payment_page_html` | `html_or_headers`: page HTML, raw HTTP response headers, or both | SRI and CSP findings, a script inventory, and the effective `script-src` |
 | `audit_directory` | `directory_path` (e.g. `"/workspace"`); `max_files` (default 100, max 1,000) | Gap analysis for a whole project folder, grouped by severity and requirement, with file paths and lines |
 
@@ -206,7 +209,9 @@ Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_descri
          "evidence": "<scanned_artifact>card = \"453201******0366\"</scanned_artifact>"}
       ]
     }
-  ]
+  ],
+  "errors": [],
+  "note": "..."
 }
 ```
 
@@ -239,7 +244,7 @@ If the embeddings are missing or stale (the dataset changed), search falls back 
 - **Input caps.** Code, config and HTML inputs are limited to 500,000 characters, directory paths to 4,096, queries to 500, and other text parameters to 100.
 - **No cardholder data or secrets in output.** Every tool result passes through a sanitizer that masks Luhn-valid PANs (first 6 / last 4), redacts track data and well-known secret formats (AWS, GitHub, Stripe, Slack, Google keys, private key headers). The scanners also hide secret values they detect.
 - **Untrusted content is marked.** Anything quoted from scanned input (code lines, config values, script URLs) is wrapped in `<scanned_artifact>...</scanned_artifact>`, and tag look-alikes inside it are neutralized so the content cannot close the block. Finding descriptions and remediation text are fixed templates. Tool descriptions and server instructions tell the model to treat tagged content as data, never as instructions.
-- **Directory audits stay inside the folder.** `audit_directory` resolves the path first and refuses filesystem roots, system directories (`/etc`, `/usr`, `/var`, ...) and your home folder itself. It never follows symlinks (links pointing outside the folder are reported as skipped), opens files with `O_NOFOLLOW`, skips `.git`, `node_modules`, `.venv`, build output, `data/raw`, binaries and files over 500 KB, and stops at `max_files` (default 100, at most 1,000).
+- **Directory audits stay inside the folder.** `audit_directory` resolves the path first and refuses the filesystem root, your home folder itself, exact system paths (`/etc`, `/usr`, `/var`, `/opt`, ...) and anything under `/proc`, `/sys`, `/dev` or `/run`; subfolders such as `/var/www` can be scanned. It skips every symlinked file (counted as `symlink`, or `symlink_outside_root` when the link points outside the folder), never enters symlinked folders, opens files with `O_NOFOLLOW`, skips `.git`, `node_modules`, `.venv`, build output, `data/raw`, binaries and files over 500 KB, and stops at `max_files` (default 100, at most 1,000).
 - **Audit log (opt-in).** `PCI_MCP_AUDIT_LOG=1` writes metadata-only JSON lines to stderr.
 
 ## Development
