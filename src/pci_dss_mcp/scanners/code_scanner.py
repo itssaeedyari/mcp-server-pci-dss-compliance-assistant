@@ -19,9 +19,17 @@ SAD_PAIRS = {("pin", "block"), ("track", "data"), ("track", "1"), ("track", "2")
              ("security", "code"), ("mag", "stripe"), ("full", "track")}
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 IDENT_PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
-SINK = re.compile(r"(?i)\b(log(ger|ging)?|print(f|ln)?|puts|echo|syslog|insert|save|store|persist|cache|setitem"
-                  r"|localstorage|sessionstorage|cookie|dump|serialize|write|fwrite|redis)\b"
-                  r"|console\.\w+\(|\.(info|debug|warn|warning|error|exception|critical|trace)\(")
+_LOG = (r"(?i)\b(log(ger|ging)?|print(f|ln)?|puts|echo|syslog)\b"
+        r"|console\.\w+\(|\.(info|debug|warn|warning|error|exception|critical|trace)\(")
+LOG_SINK = re.compile(_LOG)
+SINK = re.compile(_LOG + r"|\b(insert|save|store|persist|cache|setitem|localstorage|sessionstorage|cookie|dump"
+                         r"|serialize|write|fwrite|redis)\b")
+# Card number (PAN) variable names such as card_number, cardNumber, pan, ccNum. UI "pan/zoom" code is excluded.
+PAN_SINGLE = {"pan", "ccn", "ccnum", "ccnumber", "cardnum", "cardnumber"}
+PAN_PAIRS = {("card", "number"), ("card", "num"), ("card", "no"), ("cc", "number"), ("cc", "num"),
+             ("credit", "card"), ("debit", "card"), ("primary", "account")}
+PAN_UI_WORDS = frozenset({"zoom", "tilt", "scroll", "gesture", "offset", "camera", "x", "y"})
+MASKED = re.compile(r"(?i)(?<!un)mask|redact|last_?(4|four)|truncat|token|hash|encrypt|\[\s*-4\s*:")
 
 WEAK_CRYPTO = [
     ("MD5", re.compile(r"(?i)(?<![a-z0-9])md5(?![a-z0-9])")),
@@ -68,11 +76,13 @@ SQL_FIX = {
 }
 
 
-def _sad_terms(line: str) -> list[str]:
+def _named(line: str, singles: set, pairs: set, exclude: frozenset = frozenset()) -> list[str]:
+    """Identifiers on the line whose parts (snake_case or camelCase) match the given names."""
     hits = []
     for ident in IDENT.findall(line):
         parts = [p.lower() for p in IDENT_PART.findall(ident)]
-        if any(p in SAD_SINGLE for p in parts) or any(pair in SAD_PAIRS for pair in itertools.pairwise(parts)):
+        if (any(p in singles for p in parts) or any(pair in pairs for pair in itertools.pairwise(parts))) \
+                and not exclude.intersection(parts):
             hits.append(ident)
     return hits
 
@@ -148,7 +158,12 @@ def scan(code: str, language: str = "generic") -> dict:
             findings.append(finding("critical", "3.3.1", "Magnetic-stripe track data pattern found.",
                                     "Never store or log full track data after authorization; delete this data.",
                                     line=no, evidence=TRACK_DATA.sub("[TRACK DATA]", line)))
-        if _sad_terms(line):
+        if LOG_SINK.search(line) and not MASKED.search(line) and _named(line, PAN_SINGLE, PAN_PAIRS, PAN_UI_WORDS):
+            findings.append(finding(
+                "high", "3.5.1", "Card number (PAN) variable appears to be written to a log or console unmasked.",
+                "Log a masked value (first 6 / last 4 at most) or a token instead, and purge existing logs that "
+                "contain full card numbers.", line=no, evidence=line, related=["3.4.1"]))
+        if _named(line, SAD_SINGLE, SAD_PAIRS):
             redacted = re.sub(r"([\"'])[^\"']*\1", r"\1****\1", line)
             if SINK.search(line):
                 findings.append(finding(
@@ -167,9 +182,11 @@ def scan(code: str, language: str = "generic") -> dict:
                 findings.append(finding(
                     "high", "4.2.1" if transport else "3.5.1", f"Weak or deprecated cryptography: {algo}.",
                     "Use TLS 1.2+ with strong cipher suites for data in transit." if transport else
-                    "Use AES-GCM (or another authenticated mode) for encryption and SHA-256+ or a keyed hash (HMAC) for "
-                    "hashing PAN; MD5/SHA-1 are only acceptable for non-security checksums.",
-                    line=no, evidence=line))
+                    "Use AES-GCM (or another authenticated mode) for encryption. To hash card numbers, use a keyed "
+                    "cryptographic hash (HMAC-SHA-256 with a managed key) or tokenization, never a plain hash. MD5 "
+                    "and SHA-1 are only acceptable for non-security checksums.",
+                    line=no, evidence=line,
+                    related=["3.5.1.1"] if algo in ("MD5", "SHA-1") and not transport else None))
         if SQL_STATEMENT.search(line) and any(p.search(line) for p in SQL_BUILT_FROM_STRINGS):
             findings.append(finding("high", "6.2.4", "SQL statement built with string concatenation or formatting "
                                     "(SQL injection risk).",

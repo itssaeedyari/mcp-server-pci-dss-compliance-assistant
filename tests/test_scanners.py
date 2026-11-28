@@ -95,6 +95,40 @@ def test_input_limits():
         server.scan_code_snippet_for_pci("x" * (MAX_INPUT_CHARS + 1))
 
 
+@pytest.mark.parametrize("line", [
+    'logging.info("charging card %s cvv=%s", card_number, cvv)',
+    "console.log(`paying with ${cardNumber}`)",
+    "print(pan)",
+    'logger.debug("unmasked: %s", unmasked_pan)',
+])
+def test_card_number_variable_written_to_log(line):
+    hits = [f for f in server.scan_code_snippet_for_pci(line)["findings"] if "Card number (PAN) variable" in
+            f["issue_description"]]
+    assert [(f["severity"], f["pci_requirement_id"], f["related_requirement_ids"]) for f in hits] == [
+        ("high", "3.5.1", ["3.4.1"])]
+
+
+@pytest.mark.parametrize("line", [
+    'logger.info("card %s", mask_pan(card_number))',      # masked before logging
+    'logger.info("card ending %s", card_number[-4:])',    # last four only
+    'log.debug("token %s", tokenize(card_number))',       # tokenized
+    "card_number = request.form['card']",                 # handled, not logged
+    'logger.debug("map moved", pan_x, pan_zoom)',         # UI panning, not a card number
+    'logger.info("invalid card number")',                 # words in a message, not a variable
+])
+def test_card_number_variable_not_flagged_when_safe(line):
+    assert not [f for f in server.scan_code_snippet_for_pci(line)["findings"]
+                if "Card number (PAN) variable" in f["issue_description"]]
+
+
+def test_hash_advice_requires_keyed_hash_for_card_numbers():
+    f = server.scan_code_snippet_for_pci("token = hashlib.md5(card_number.encode()).hexdigest()")["findings"][0]
+    assert f["pci_requirement_id"] == "3.5.1" and f["related_requirement_ids"] == ["3.5.1.1"]
+    assert "keyed" in f["remediation_step"] and "SHA-256+" not in f["remediation_step"]
+    des = server.scan_code_snippet_for_pci('Cipher.getInstance("DESede/CBC/PKCS5Padding")')["findings"][0]
+    assert "related_requirement_ids" not in des
+
+
 # ---------------------------------------------------------------- infrastructure
 
 def test_dockerfile_root_and_ports():

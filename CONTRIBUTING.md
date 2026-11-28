@@ -47,6 +47,16 @@ Scanners live in `src/pci_dss_mcp/scanners/`:
 4. **Test both directions.** Add a test that triggers the rule and one that shows a correct configuration does not. Build card numbers with `luhn_valid` (see `tests/test_scanners.py`) and use obviously fake secrets. Never use real card numbers or credentials.
 5. **Keep the server read-only.** No file writes, network calls or subprocesses in `src/`. `tests/test_scanners.py::test_server_package_is_read_only` enforces this.
 
+## Updating the demo GIF
+
+If your change alters anything the README tour shows (scanner findings, tool counts, setup commands), re-render it and commit the new `docs/demo.gif`:
+
+```bash
+uv run python scripts/make_demo_gif.py
+```
+
+It needs your local dataset and embeddings and the DejaVu Sans Mono font. The tour shows only IDs, severities, counts and this project's own finding text.
+
 ## Changing search
 
 If you change `doc_text()` in `src/pci_dss_mcp/search_engine.py`, bump `TEXT_VERSION` so cached embeddings are rebuilt, then rerun `scripts/build_embeddings.py` locally.
