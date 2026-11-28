@@ -3,7 +3,8 @@
 import itertools
 import re
 
-from . import build_report, check_input, finding, iter_pans, mask_pan
+from ..security import KNOWN_SECRETS, TRACK_DATA, check_input, iter_pans, mask_pan
+from . import build_report, finding
 
 # Public test card numbers: still flagged, but low severity.
 TEST_PANS = frozenset({
@@ -21,7 +22,6 @@ IDENT_PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 SINK = re.compile(r"(?i)\b(log(ger|ging)?|print(f|ln)?|puts|echo|syslog|insert|save|store|persist|cache|setitem"
                   r"|localstorage|sessionstorage|cookie|dump|serialize|write|fwrite|redis)\b"
                   r"|console\.\w+\(|\.(info|debug|warn|warning|error|exception|critical|trace)\(")
-TRACK_DATA = re.compile(r"%?B\d{13,19}\^[^^\n]{2,26}\^\d{4}|;\d{13,19}=\d{4}\d*\??")
 
 WEAK_CRYPTO = [
     ("MD5", re.compile(r"(?i)(?<![a-z0-9])md5(?![a-z0-9])")),
@@ -43,14 +43,6 @@ PLACEHOLDER = re.compile(r"(?i)^(\$\{.*\}|\{\{.*\}\}|<.*>|%\(.*\)s?|x{3,}|\*{3,}
                          r"dummy|placeholder|redacted|replace[_-]?me|todo|none|null|true|false|undefined)$")
 DEFAULT_PASSWORDS = frozenset({"admin", "password", "root", "changeme", "123456", "12345678", "default", "secret",
                                "test", "letmein", "passw0rd", "admin123", "toor"})
-TOKEN_PATTERNS = [
-    ("AWS access key ID", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "8.6.2"),
-    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"), "8.6.2"),
-    ("Stripe live secret key", re.compile(r"\b[rs]k_live_[0-9A-Za-z]{16,}\b"), "8.6.2"),
-    ("Slack token", re.compile(r"\bxox[abposr]-[0-9A-Za-z-]{10,}\b"), "8.6.2"),
-    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), "8.6.2"),
-    ("Private key block", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"), "3.6.1"),
-]
 CONN_STRING = re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s:/@'\"]+:(?P<value>[^\s@/'\"]{3,})@", re.IGNORECASE)
 
 SQL_STATEMENT = re.compile(r"(?i)\b(select\b.*\bfrom|insert\s+into|update\b.*\bset|delete\s+from)\b")
@@ -112,18 +104,18 @@ def scan_secrets(lines: list[str]) -> tuple[list[dict], set[str]]:
             values.add(value)
             evidence = line.replace(value, "****")
             if value.lower() in DEFAULT_PASSWORDS:
-                out.append(finding("high", "2.2.2", f"Default or well-known password hardcoded in '{name}'.",
+                out.append(finding("high", "2.2.2", "Default or well-known password hardcoded.",
                                    "Change default credentials and load secrets from a secrets manager or environment "
                                    "at runtime.", line=no, evidence=evidence, related=["8.6.2"]))
             elif KEY_NAME.search(name):
-                out.append(finding("critical", "3.6.1", f"Cryptographic key hardcoded in '{name}'.",
+                out.append(finding("critical", "3.6.1", "Cryptographic key hardcoded.",
                                    "Move keys to a KMS/HSM or secrets manager, rotate this key, and restrict access to "
                                    "the fewest custodians.", line=no, evidence=evidence))
             else:
-                out.append(finding("high", "8.6.2", f"Hardcoded credential or secret in '{name}'.",
+                out.append(finding("high", "8.6.2", "Hardcoded credential or secret.",
                                    "Load it from a secrets manager or environment variable, rotate the exposed value, "
                                    "and remove it from version history.", line=no, evidence=evidence))
-        for label, pattern, req in TOKEN_PATTERNS:
+        for label, pattern, req in KNOWN_SECRETS:
             for m in pattern.finditer(line):
                 values.add(m.group(0))
                 out.append(finding("critical" if req == "3.6.1" else "high", req, f"{label} found in source.",
@@ -148,7 +140,7 @@ def redact_secrets(findings: list[dict], values: set[str]) -> list[dict]:
 
 def scan(code: str, language: str = "generic") -> dict:
     lines = check_input(code, "code_snippet").splitlines()
-    lang = (language or "generic").strip().lower()
+    lang = re.sub(r"[^a-z0-9+#._-]", "", (language or "generic").lower())[:20] or "generic"
     secret_findings, secret_values = scan_secrets(lines)
     findings = scan_pans(lines) + secret_findings
     for no, line in enumerate(lines, 1):
@@ -156,16 +148,16 @@ def scan(code: str, language: str = "generic") -> dict:
             findings.append(finding("critical", "3.3.1", "Magnetic-stripe track data pattern found.",
                                     "Never store or log full track data after authorization; delete this data.",
                                     line=no, evidence=TRACK_DATA.sub("[TRACK DATA]", line)))
-        if terms := _sad_terms(line):
+        if _sad_terms(line):
             redacted = re.sub(r"([\"'])[^\"']*\1", r"\1****\1", line)
             if SINK.search(line):
                 findings.append(finding(
-                    "critical", "3.3.1", f"Sensitive authentication data ({', '.join(terms)}) appears to be logged or stored.",
+                    "critical", "3.3.1", "Sensitive authentication data (CVV/PIN/track) appears to be logged or stored.",
                     "Never log or persist CVV/PIN/track data after authorization. Remove it from logs, databases, caches "
                     "and files.", line=no, evidence=redacted))
             else:
                 findings.append(finding(
-                    "medium", "3.3.2", f"Code handles sensitive authentication data ({', '.join(terms)}).",
+                    "medium", "3.3.2", "Code handles sensitive authentication data (CVV/PIN/track).",
                     "Keep SAD in memory only, never write it to logs or storage, and discard it once authorization "
                     "completes. If it must be stored before authorization, encrypt it with strong cryptography.",
                     line=no, evidence=redacted, related=["3.3.1"]))

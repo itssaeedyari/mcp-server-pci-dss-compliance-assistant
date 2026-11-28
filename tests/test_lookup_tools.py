@@ -3,11 +3,13 @@
 import asyncio
 import json
 import os
+import socket
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from pci_dss_mcp import data_loader, server
+from pci_dss_mcp.search_engine import SearchEngine
 
 DS = data_loader.get_dataset()
 FULL = len(DS.records) > 3
@@ -106,3 +108,45 @@ def test_missing_dataset_error_explains_how_to_build(monkeypatch):
     monkeypatch.setenv(data_loader.ENV_VAR, os.path.join("does", "not", "exist.json"))
     with pytest.raises(data_loader.DatasetError, match="scripts/extract_pci.py"):
         data_loader.load_dataset()
+
+
+# ---------------------------------------------------------------- hybrid search
+
+hybrid_only = pytest.mark.skipif(not DS.engine.status.startswith("hybrid"),
+                                 reason="needs embeddings from scripts/build_embeddings.py")
+
+
+def test_search_reports_mode_and_handles_acronyms():
+    res = server.search_pci_controls("SRI CSP")
+    assert res["search_mode"] in ("hybrid", "lexical") and "6.4.3" in [r["id"] for r in res["results"][:3]]
+
+
+@full_only
+def test_natural_language_query_ranks_script_controls_first():
+    top3 = [r["id"] for r in server.search_pci_controls("How do I protect cardholder data in browser scripts?")
+            ["results"][:3]]
+    assert {"6.4.3", "11.6.1"} <= set(top3)
+
+
+def test_missing_embeddings_fall_back_to_bm25(tmp_path):
+    engine = SearchEngine(DS.records, tmp_path / "dataset.json")
+    ranked, mode = engine.rank("payment page scripts")
+    assert engine.status.startswith("lexical") and mode == "lexical" and ranked[0][0]["id"] == "6.4.3"
+
+
+@hybrid_only
+def test_hybrid_search_runs_offline(monkeypatch):
+    def no_network(*args, **kwargs):
+        raise OSError("network access attempted")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    engine = SearchEngine(DS.records, DS.source)  # fresh engine: loads the model from the local cache
+    ranked, mode = engine.rank("keep encryption keys safe")
+    assert mode == "hybrid" and ranked
+
+
+@hybrid_only
+def test_stale_embeddings_are_ignored():
+    changed = [dict(r) for r in DS.records]
+    changed[0]["defined_approach_requirement"] += " (edited)"
+    assert SearchEngine(changed, DS.source).status.startswith("lexical (embeddings are stale")

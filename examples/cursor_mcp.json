@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "pci-dss": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "/ABSOLUTE/PATH/TO/mcp-server-pci-dss-compliance-assistant",
+        "pci-dss-mcp"
+      ],
+      "env": {
+        "PCI_MCP_AUDIT_LOG": "0"
+      }
+    }
+  }
+}

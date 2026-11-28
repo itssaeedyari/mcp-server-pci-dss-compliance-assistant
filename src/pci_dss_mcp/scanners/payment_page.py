@@ -3,7 +3,8 @@
 import re
 from html.parser import HTMLParser
 
-from . import build_report, check_input, finding
+from ..security import check_input, wrap_untrusted
+from . import build_report, finding
 
 CSP_HEADER = re.compile(r"(?im)^\s*(content-security-policy(?:-report-only)?)\s*:\s*(.+)$")
 SRI_ALGOS = ("sha256-", "sha384-", "sha512-")
@@ -44,19 +45,20 @@ def _script_findings(parser: _PageParser) -> list[dict]:
         src, line = s["src"].strip(), s["line"]
         external = re.match(r"(?i)^(https?:)?//", src) is not None
         if src.lower().startswith("http://"):
-            out.append(finding("high", "6.4.3", f"Script loaded over plain HTTP: {src}",
-                               "Serve every payment page script over HTTPS.", line=line, related=["4.2.1"]))
+            out.append(finding("high", "6.4.3", "Script loaded over plain HTTP.",
+                               "Serve every payment page script over HTTPS.", line=line, evidence=src,
+                               related=["4.2.1"]))
         if external and not s["integrity"]:
-            out.append(finding("high", "6.4.3", f"External script without Subresource Integrity: {src}",
+            out.append(finding("high", "6.4.3", "External script without Subresource Integrity (SRI).",
                                "Add integrity=\"sha384-...\" and crossorigin=\"anonymous\", and record the script with "
-                               "its business justification in your script inventory.", line=line))
+                               "its business justification in your script inventory.", line=line, evidence=src))
         elif s["integrity"] and not all(t.startswith(SRI_ALGOS) for t in s["integrity"].split()):
-            out.append(finding("medium", "6.4.3", f"Integrity attribute uses an unsupported hash: {src}",
-                               "Use sha256, sha384 or sha512 SRI hashes.", line=line))
+            out.append(finding("medium", "6.4.3", "Integrity attribute uses an unsupported hash.",
+                               "Use sha256, sha384 or sha512 SRI hashes.", line=line, evidence=src))
         elif external and not s["crossorigin"]:
-            out.append(finding("low", "6.4.3", f"Script has SRI but no crossorigin attribute: {src}",
+            out.append(finding("low", "6.4.3", "Script has SRI but no crossorigin attribute.",
                                "Add crossorigin=\"anonymous\" so the browser can enforce the integrity check.",
-                               line=line))
+                               line=line, evidence=src))
     return out
 
 
@@ -78,7 +80,7 @@ def _csp_findings(policies: list[tuple[str, str]]) -> tuple[list[dict], dict]:
         for k, v in _directives(p).items():
             directives.setdefault(k, v)
     script_src = directives.get("script-src", directives.get("default-src"))
-    summary = {"enforced": True, "script_src": script_src}
+    summary = {"enforced": True, "script_src": wrap_untrusted(" ".join(script_src)) if script_src is not None else None}
     if script_src is None:
         out.append(finding("high", "6.4.3", "CSP has neither script-src nor default-src, so scripts are unrestricted.",
                            "Add a script-src directive listing only authorized sources.", related=["11.6.1"]))
@@ -96,7 +98,7 @@ def _csp_findings(policies: list[tuple[str, str]]) -> tuple[list[dict], dict]:
                            related=["11.6.1"]))
     broad = sorted(BROAD_SOURCES & set(script_src))
     if broad:
-        out.append(finding("high", "6.4.3", f"script-src allows overly broad sources: {', '.join(broad)}.",
+        out.append(finding("high", "6.4.3", f"script-src allows overly broad sources: {' '.join(broad)}.",
                            "List specific, authorized origins instead of wildcards or whole schemes.",
                            related=["11.6.1"]))
     if "report-uri" not in directives and "report-to" not in directives:
@@ -113,11 +115,11 @@ def audit(html_or_headers: str) -> dict:
         parser.feed(text)
         parser.close()
     except Exception as e:  # HTMLParser is lenient, but never let a parse error hide the header checks
-        raise ValueError(f"Could not parse the HTML: {e}") from e
+        raise ValueError("Could not parse the HTML.") from e
     policies = [(m.group(1).lower(), m.group(2).strip()) for m in CSP_HEADER.finditer(text)]
     policies += [("content-security-policy", p) for p in parser.meta_csp]
     csp_findings, csp_summary = _csp_findings(policies)
-    inventory = [{"src": s["src"], "external": bool(re.match(r"(?i)^(https?:)?//", s["src"].strip())),
+    inventory = [{"src": wrap_untrusted(s["src"]), "external": bool(re.match(r"(?i)^(https?:)?//", s["src"].strip())),
                   "integrity": bool(s["integrity"]), "line": s["line"]} for s in parser.scripts]
     return build_report("payment_page", _script_findings(parser) + csp_findings, script_inventory=inventory,
                         inline_script_count=parser.inline_scripts, csp=csp_summary)

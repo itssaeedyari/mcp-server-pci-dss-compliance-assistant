@@ -9,84 +9,178 @@ An **independent, community-maintained open-source [MCP](https://modelcontextpro
 > * **No Official Affiliation:** *PCI DSS* and *PCI Security Standards Council* are registered trademarks of PCI Security Standards Council, LLC. This project is an independent developer utility and is **not** affiliated with, endorsed, sponsored, or certified by PCI SSC.
 > * **Not a Formal Assessment:** This tool is intended solely to assist developers and security teams with technical readiness and code/configuration hygiene. It does **not** constitute legal/compliance advice and does **not** replace a formal assessment by a Qualified Security Assessor (QSA) or official SAQ/ROC validation.
 
-## Status
+## What it does
 
-Phase 2: the MCP server is available, with requirement lookup tools and static PCI checks for code, infrastructure config and payment pages.
+- **Look up the standard:** fetch any of the 249 Requirement 1-12 controls, search them in plain language, group testing procedures for audit prep, list periodic tasks and the controls that became mandatory on 31 March 2025, and build SAQ checklists.
+- **Check your code and config:** flag PANs, CVV/PIN/track data handling, weak crypto, hardcoded secrets and SQL built from strings in source code; root/privileged containers, exposed ports, weak TLS, public or unencrypted storage and disabled audit logging in Dockerfile, docker-compose, Kubernetes, nginx and Terraform; and missing SRI or weak CSP on payment pages (6.4.3 / 11.6.1).
 
-## Local setup
+## Architecture
 
-Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/) (or pip).
+```mermaid
+flowchart LR
+    subgraph build["Build once, on your machine"]
+        pdf["PCI DSS v4.0.1 PDF<br/>data/raw/"] --> extract["extract_pci.py"] --> enrich["enrich_pci.py"] --> validate["validate_dataset.py"]
+        xlsx["Prioritized Approach .xlsx"] -. cross-check .-> enrich
+        validate --> dataset[("pci_dss_v4_0_1.json")]
+        dataset --> embed["build_embeddings.py<br/>(optional)"] --> vectors[("embeddings.npy<br/>+ local model")]
+    end
+    subgraph server["pci-dss-mcp server: read-only, offline"]
+        tools["server.py<br/>10 tools, 2 resources, 2 prompts"]
+        loader["data_loader.py"] --> search["search_engine.py<br/>BM25 + embeddings, RRF"]
+        tools --> loader
+        tools --> scanners["scanners/<br/>code, infra, payment page"]
+        tools --> security["security.py<br/>input caps, masking,<br/>untrusted tags, audit log"]
+    end
+    dataset --> loader
+    vectors --> search
+    client["MCP client"] <-- "stdio" --> tools
+```
+
+Nothing from the standard is committed to this repository. The PDF, the dataset, the embeddings and the model live under `data/`, which `.gitignore` keeps local.
+
+## Quickstart
+
+Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync --all-extras                    # or: pip install -e ".[dev]"
+uv sync --all-extras
 uv run python scripts/preflight_check.py
 ```
 
-Then build your local knowledge base in two steps:
-
-1. **Download the standard.** Get the free PCI DSS v4.0.1 PDF from the PCI SSC Document Library and save it as `data/raw/PCI-DSS-v4_0_1.pdf`. See [data/raw/README.md](data/raw/README.md) for the link and optional files.
+1. **Download the standard.** Get the free PCI DSS v4.0.1 PDF from the PCI SSC Document Library and save it as `data/raw/PCI-DSS-v4_0_1.pdf` ([details](data/raw/README.md)).
 2. **Build the dataset.**
 
    ```bash
-   uv run python scripts/extract_pci.py      # parse the Requirement 1-12 tables from the PDF
-   uv run python scripts/enrich_pci.py       # add metadata, cross-check the workbook, write the report
-   uv run python scripts/validate_dataset.py # check the dataset against data/processed/schema.json
+   uv run python scripts/extract_pci.py       # parse the Requirement 1-12 tables from the PDF
+   uv run python scripts/enrich_pci.py        # add metadata, cross-check the workbook, write a report
+   uv run python scripts/validate_dataset.py  # check against data/processed/schema.json
+   uv run python scripts/build_embeddings.py  # optional: enables semantic search (downloads a ~90 MB model once)
    ```
 
-   This writes `data/processed/pci_dss_v4_0_1.json` (one record per requirement, format in [schema.json](data/processed/schema.json)) and `data/processed/extraction_report.md`.
+3. **Run the server:** `uv run pci-dss-mcp` (MCP over stdio).
+4. **Connect a client** with one of the ready-made configs in [`examples/`](examples/). Replace `/ABSOLUTE/PATH/TO/...` with your clone's path.
 
-Fields such as `frequency`, `automation_potential`, `keywords` and `saq_applicability` come from keyword rules. They help with search and triage, but they are approximations, not PCI SSC guidance. Appendix A (A1-A3) is not included yet.
+   | Client | Example | Where it goes |
+   |---|---|---|
+   | Claude Desktop | [`claude_desktop_config.json`](examples/claude_desktop_config.json) | Settings > Developer > Edit Config |
+   | Cursor | [`cursor_mcp.json`](examples/cursor_mcp.json) | `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` |
+   | VS Code | [`vscode_mcp.json`](examples/vscode_mcp.json) | `.vscode/mcp.json` in this repository |
 
-The PDFs and the extracted JSON stay on your machine. `.gitignore` keeps them out of Git, and `scripts/preflight_check.py` verifies that.
+   Desktop apps may not see your shell's `PATH`. If the server does not start, replace `"uv"` with the full path from `which uv`.
 
-## Run the MCP server
+### Configuration
 
-```bash
-uv run pci-dss-mcp
-```
+| Variable | Default | Purpose |
+|---|---|---|
+| `PCI_DSS_DATA_PATH` | `data/processed/pci_dss_v4_0_1.json` | Dataset file to load (CI uses `tests/fixtures/mock_pci_sample.json`) |
+| `PCI_MCP_AUDIT_LOG` | off | Set to `1` for one JSON line per tool call on stderr (tool, status, latency, finding count; never inputs) |
 
-The server talks MCP over stdio and reads `data/processed/pci_dss_v4_0_1.json`. To use another dataset file, set `PCI_DSS_DATA_PATH`. If no dataset is found, the server stops and explains how to build one.
+## Tools
 
-Add it to your MCP client's configuration (the exact file depends on the client):
+Lookup tools read the local dataset. Text such as requirement wording comes from your copy of the standard and is shown below as `<...>`.
+
+| Tool | Example input | Returns |
+|---|---|---|
+| `get_requirement_details` | `{"requirement_id": "6.4.3"}` or `"6.4"` / `"6"` | Full record, or a summary list of the controls under a section or requirement |
+| `search_pci_controls` | `{"query": "How do I protect cardholder data in browser scripts?", "limit": 3}` | Ranked summaries, plus `search_mode` (`hybrid` or `lexical`) |
+| `get_testing_and_evidence_guide` | `{"requirement_id": "8.3.6"}` | Testing procedures grouped by Examine / Interview / Observe / Test, evidence types, frequency |
+| `generate_saq_checklist` | `{"saq_type": "SAQ A-EP", "requirement_number": 6}` | Markdown checklist (SAQ mapping is approximate) |
+| `get_related_controls` | `{"requirement_id": "11.6.1"}` | The control, the controls it references, and the controls that reference it |
+| `list_periodic_tasks` | `{"frequency": "quarterly"}` | Controls with that schedule (Continuous, Upon change, Quarterly, Semi-annually, Annually) |
+| `get_post_march_2025_requirements` | `{"requirement_number": 12}` | Controls that were best practice until 31 March 2025 (46 in total) |
+| `scan_code_snippet_for_pci` | `{"code_snippet": "...", "language": "python"}` | Findings for PANs, SAD, weak crypto, hardcoded secrets, SQL built from strings |
+| `audit_infrastructure_config` | `{"config_content": "...", "config_type": "nginx"}` | Findings for `dockerfile`, `docker-compose`, `kubernetes`, `nginx`, `terraform` |
+| `audit_payment_page_html` | `{"html_or_headers": "<html>..."}` | SRI and CSP findings, a script inventory, and the effective `script-src` |
+
+Example search result:
 
 ```json
 {
-  "mcpServers": {
-    "pci-dss": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/mcp-server-pci-dss-compliance-assistant", "pci-dss-mcp"]
-    }
-  }
+  "query": "How do I protect cardholder data in browser scripts?",
+  "search_mode": "hybrid",
+  "count": 3,
+  "results": [
+    {"id": "6.4.3", "section_title": "<...>", "requirement": "<...>", "frequency": "Continuous",
+     "effective_date_status": "post_march_2025", "score": 0.0328},
+    {"id": "11.6.1", "...": "..."},
+    {"id": "2.2.4", "...": "..."}
+  ]
 }
 ```
 
-### Tools
+Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_description` and a `remediation_step`, plus a line or location and masked evidence where available:
 
-| Tool | What it does |
+```json
+{
+  "severity": "high",
+  "pci_requirement_id": "4.2.1",
+  "issue_description": "Weak TLS/SSL protocols enabled: TLSv1.",
+  "remediation_step": "Use 'ssl_protocols TLSv1.2 TLSv1.3;'.",
+  "line": 4,
+  "evidence": "<scanned_artifact>ssl_protocols TLSv1 TLSv1.2;</scanned_artifact>"
+}
+```
+
+```json
+{
+  "severity": "critical",
+  "pci_requirement_id": "3.4.1",
+  "issue_description": "Unmasked PAN 453914******6467 found in code, data or a comment.",
+  "remediation_step": "Remove the PAN. Never hardcode or log full PANs; ...",
+  "related_requirement_ids": ["3.5.1"],
+  "line": 3,
+  "evidence": "<scanned_artifact>card = \"453914******6467\"</scanned_artifact>"
+}
+```
+
+### Resources
+
+| URI | Content |
 |---|---|
-| `get_requirement_details` | Full record for a control (`6.4.3`), or the controls under a section (`6.4`) or requirement (`6`) |
-| `search_pci_controls` | Keyword search with filters for requirement, component, frequency and effective date |
-| `get_testing_and_evidence_guide` | Testing procedures grouped by Examine / Interview / Observe / Test, plus evidence types |
-| `generate_saq_checklist` | Markdown checklist for SAQ-A, SAQ-A-EP or SAQ-D (approximate mapping) |
-| `get_related_controls` | Controls a requirement references, and controls that reference it |
-| `list_periodic_tasks` | Controls by schedule: Continuous, Upon change, Quarterly, Semi-annually, Annually |
-| `get_post_march_2025_requirements` | The controls that became mandatory on 31 March 2025 |
-| `scan_code_snippet_for_pci` | PANs, CVV/PIN/track data handling, weak crypto, hardcoded secrets, SQL built from strings |
-| `audit_infrastructure_config` | Dockerfile, docker-compose, Kubernetes, nginx and Terraform misconfigurations |
-| `audit_payment_page_html` | Script integrity (SRI), script inventory and Content-Security-Policy checks for 6.4.3 / 11.6.1 |
+| `pci://requirements/overview` | The 12 principal requirements with titles, section lists, control counts and post-March-2025 counts |
+| `pci://requirement/{id}` | Full JSON record for one control, e.g. `pci://requirement/6.4.3` |
 
-Resources: `pci://requirements/overview` and `pci://requirement/{id}`. Prompts: `pci_code_review_prompt` and `pci_architecture_audit_prompt`.
+### Prompts
 
-The server is read-only: no file writes, network calls or subprocesses. Scanner output masks PANs (first 6 / last 4) and hides detected secret values. Every finding has a severity, a PCI DSS requirement ID, a description and a remediation step. The scanners are heuristics and can miss issues or flag false positives.
+| Prompt | Arguments | Workflow |
+|---|---|---|
+| `pci_code_review_prompt` | `code_or_diff`, `language` | Run the code scanner, confirm each finding with `get_requirement_details`, review what the scanner cannot see, report a severity-ordered table |
+| `pci_architecture_audit_prompt` | `architecture_description` | Map the cardholder data flow and CDE, check segmentation (Req 1), stored data (Req 3) and transmission (Req 4), output a gap table |
+
+## Search
+
+`search_pci_controls` combines two rankings with Reciprocal Rank Fusion, then applies the metadata filters:
+
+- **BM25** (`rank_bm25`) over IDs, titles, requirement text, guidance, keywords and SAQ tags. Acronyms such as PAN, SAD, SRI, CSP, HSM, TLS, AES, MFA and WAF are expanded with the words the standard uses.
+- **Semantic similarity** with `sentence-transformers/all-MiniLM-L6-v2` (via `fastembed`, ONNX, CPU). Control embeddings are precomputed by `scripts/build_embeddings.py`. The server only reads them and loads the model in offline mode.
+
+If the embeddings are missing or stale (the dataset changed), search falls back to BM25 and the startup line says so. The server is ready about 0.5 s after launch; the first semantic query loads the model (about 0.3 s), and later queries take a few milliseconds.
+
+## Security model
+
+- **Read-only and offline.** The server makes no file writes, network calls or subprocess calls. A test fails if server code imports networking or subprocess modules, and another blocks sockets while running semantic search.
+- **Input caps.** Code, config and HTML inputs are limited to 500,000 characters, queries to 500, and other parameters to 100.
+- **No cardholder data or secrets in output.** Every tool result passes through a sanitizer that masks Luhn-valid PANs (first 6 / last 4), redacts track data and well-known secret formats (AWS, GitHub, Stripe, Slack, Google keys, private key headers). The scanners also hide secret values they detect.
+- **Untrusted content is marked.** Anything quoted from scanned input (code lines, config values, script URLs) is wrapped in `<scanned_artifact>...</scanned_artifact>`, and tag look-alikes inside it are neutralized so the content cannot close the block. Finding descriptions and remediation text are fixed templates. Tool descriptions and server instructions tell the model to treat tagged content as data, never as instructions.
+- **Audit log (opt-in).** `PCI_MCP_AUDIT_LOG=1` writes metadata-only JSON lines to stderr.
 
 ## Development
 
-Tests use a small synthetic fixture ([tests/fixtures/mock_pci_sample.json](tests/fixtures/mock_pci_sample.json)) with paraphrased mock controls, so CI never needs the copyrighted PDF.
+Tests use a synthetic fixture ([tests/fixtures/mock_pci_sample.json](tests/fixtures/mock_pci_sample.json)) with paraphrased mock controls, so CI never needs the copyrighted PDF.
 
 ```bash
-uv run pytest                                                            # local dataset, or the fixture if none is built
-PCI_DSS_DATA_PATH=tests/fixtures/mock_pci_sample.json uv run pytest      # what CI runs
+uv run pytest                                                        # local dataset (or the fixture if none is built)
+PCI_DSS_DATA_PATH=tests/fixtures/mock_pci_sample.json uv run pytest  # what CI runs
 uv run ruff check .
+```
+
+`tests/test_mcp_protocol.py` starts the real `pci-dss-mcp` process and drives it over stdio with the MCP client SDK.
+
+To explore the server interactively with the [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
+
+```bash
+npx @modelcontextprotocol/inspector uv run pci-dss-mcp                                # web UI
+npx @modelcontextprotocol/inspector --cli uv run pci-dss-mcp --method tools/list      # CLI
 ```
 
 ## License

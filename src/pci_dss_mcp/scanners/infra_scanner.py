@@ -4,7 +4,8 @@ import re
 
 import yaml
 
-from . import build_report, check_input, finding
+from ..security import check_input
+from . import build_report, finding
 from .code_scanner import redact_secrets, scan_pans, scan_secrets
 
 CONFIG_TYPES = {
@@ -22,15 +23,16 @@ LOCAL_BINDS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 ROOT_USERS = {"root", "0", "0:0", "root:root"}
 
 
-def _port_finding(port: int, where: str, *, line=None, location=None, internet=False) -> dict:
+def _port_finding(port: int, where: str, *, line=None, location=None, internet=False, evidence=None) -> dict:
     name = SENSITIVE_PORTS[port]
     if port in REMOTE_ADMIN_PORTS:
         return finding("high", "2.2.5", f"{name} port {port} exposed {where}.",
                        "Do not run remote-admin services in containers or expose them publicly; use a bastion/VPN with MFA.",
-                       line=line, location=location, related=["1.3.1"])
+                       line=line, location=location, evidence=evidence, related=["1.3.1"])
     return finding("high" if internet else "medium", "1.3.1", f"{name} port {port} exposed {where}.",
                    "Keep databases and caches on internal networks only; allow just the application tier through "
-                   "network security controls.", line=line, location=location, related=["1.2.1"])
+                   "network security controls.", line=line, location=location, evidence=evidence,
+                   related=["1.2.1"])
 
 
 # ---------------------------------------------------------------- Dockerfile
@@ -80,8 +82,10 @@ def _logical_lines(text: str):
 def _load_yaml(text: str, multi: bool):
     try:
         docs = list(yaml.safe_load_all(text)) if multi else [yaml.safe_load(text)]
-    except yaml.YAMLError as e:
-        raise ValueError(f"Could not parse YAML: {e}") from e
+    except yaml.YAMLError as e:  # report the position only: parser messages can quote the (untrusted) input
+        mark = getattr(e, "problem_mark", None)
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        raise ValueError(f"Could not parse YAML{where}.") from e
     return [d for d in docs if isinstance(d, dict)]
 
 
@@ -111,8 +115,9 @@ def _compose(text: str) -> list[dict]:
                                location=loc))
         caps = {str(c).upper() for c in svc.get("cap_add") or []}
         if caps & {"ALL", "SYS_ADMIN"}:
-            out.append(finding("high", "2.2.1", f"Dangerous capabilities added: {', '.join(sorted(caps))}.",
-                               "Drop cap_add ALL/SYS_ADMIN; add only narrowly needed capabilities.", location=loc))
+            out.append(finding("high", "2.2.1", "Dangerous capabilities added (ALL or SYS_ADMIN).",
+                               "Drop cap_add ALL/SYS_ADMIN; add only narrowly needed capabilities.", location=loc,
+                               evidence=", ".join(sorted(caps))))
         for vol in svc.get("volumes") or []:
             if "docker.sock" in str(vol if not isinstance(vol, dict) else vol.get("source", "")):
                 out.append(finding("high", "2.2.1", "Docker socket mounted into the container (root on the host).",
@@ -120,7 +125,7 @@ def _compose(text: str) -> list[dict]:
         for port in svc.get("ports") or []:
             host_ip, target = _compose_port(port)
             if target in SENSITIVE_PORTS and host_ip not in LOCAL_BINDS:
-                out.append(_port_finding(target, f"to the host network ({port})", location=loc))
+                out.append(_port_finding(target, "to the host network", location=loc, evidence=str(port)))
     return out
 
 
@@ -197,8 +202,9 @@ def _kubernetes(text: str) -> list[dict]:
                                        "Set securityContext.runAsNonRoot: true (pod or container level).", location=cloc))
                 caps = {str(x).upper() for x in ((ctx.get("capabilities") or {}).get("add") or [])}
                 if caps & {"ALL", "SYS_ADMIN"}:
-                    out.append(finding("high", "2.2.1", f"Dangerous capabilities added: {', '.join(sorted(caps))}.",
-                                       "Drop ALL capabilities and add back only what is needed.", location=cloc))
+                    out.append(finding("high", "2.2.1", "Dangerous capabilities added (ALL or SYS_ADMIN).",
+                                       "Drop ALL capabilities and add back only what is needed.", location=cloc,
+                                       evidence=", ".join(sorted(caps))))
                 for p in c.get("ports") or []:
                     if _int(p.get("hostPort")) in SENSITIVE_PORTS:
                         out.append(_port_finding(_int(p["hostPort"]), "via hostPort", location=cloc))
@@ -225,7 +231,8 @@ def _nginx(text: str) -> list[dict]:
             weak = [c for c in m.group(1).split(":")
                     if c and c[0] not in "!-" and (c.upper() == "ALL" or any(w in c.upper() for w in WEAK_CIPHER_PARTS))]
             if weak:
-                out.append(finding("high", "4.2.1", f"Weak cipher suites allowed: {', '.join(weak)}.",
+                out.append(finding("high", "4.2.1", "Weak cipher suites allowed (RC4, DES/3DES, MD5, NULL, EXPORT or "
+                                   "anonymous suites).",
                                    "Allow only AEAD suites (ECDHE with AES-GCM or ChaCha20-Poly1305) and exclude "
                                    "!aNULL:!eNULL:!RC4:!3DES:!MD5.", line=no, evidence=line))
         if re.search(r"\bserver_tokens\s+on\s*;", line):

@@ -1,12 +1,13 @@
-"""Load the locally built PCI DSS v4.0.1 dataset and answer lookups and keyword searches in memory."""
+"""Load the locally built PCI DSS v4.0.1 dataset; lookups in memory, search via search_engine (hybrid)."""
 
 import json
-import math
 import os
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
+
+from .search_engine import SearchEngine
 
 ENV_VAR = "PCI_DSS_DATA_PATH"
 DEFAULT_RELATIVE = Path("data/processed/pci_dss_v4_0_1.json")
@@ -14,10 +15,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_FIELDS = ("id", "requirement_number", "section_title", "defined_approach_requirement",
                    "testing_procedures", "frequency", "effective_date_status")
 ID_IN_TEXT = re.compile(r"(?<![\d.])\d{1,2}(?:\.\d{1,2}){0,3}(?![\d])")
-TOKEN = re.compile(r"[a-z0-9]+(?:[.\-][a-z0-9]+)*")
-STOPWORDS = frozenset({"a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "is", "it", "of", "on",
-                       "or", "that", "the", "this", "to", "with", "all", "any"})
-FIELD_WEIGHTS = {"keywords": 3.0, "section_title": 2.0, "defined_approach_requirement": 2.0, "guidance": 0.5}
 FREQUENCIES = {
     "continuous": "Continuous", "uponchange": "Upon change", "onchange": "Upon change", "quarterly": "Quarterly",
     "semiannually": "Semi-annually", "semiannual": "Semi-annually", "biannually": "Semi-annually",
@@ -54,15 +51,6 @@ def normalize_frequency(text: str) -> str:
     return FREQUENCIES[key]
 
 
-def tokens(text: str) -> list[str]:
-    out = []
-    for t in TOKEN.findall((text or "").lower()):
-        if t in STOPWORDS:
-            continue
-        out.append(t[:-1] if len(t) > 3 and t.endswith("s") and not t.endswith("ss") else t)  # crude plural stem
-    return out
-
-
 def first_sentence(text: str, limit: int = 200) -> str:
     line = (text or "").split("\n", 1)[0].strip()
     return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
@@ -77,15 +65,7 @@ class Dataset:
         for r in self.records:
             for ref in r.get("related_requirements", []):
                 self.referenced_by[ref].append(r["id"])
-        self._index = []
-        doc_freq: Counter = Counter()
-        for r in self.records:
-            fields = {f: Counter(tokens(" ".join(r[f]) if isinstance(r.get(f), list) else r.get(f) or ""))
-                      for f in FIELD_WEIGHTS}
-            self._index.append((r, fields))
-            doc_freq.update({t for c in fields.values() for t in c})
-        n = len(self.records)
-        self._idf = {t: math.log(1 + n / df) for t, df in doc_freq.items()}
+        self.engine = SearchEngine(self.records, source)
 
     def descendants(self, prefix: str) -> list[dict]:
         return [r for r in self.records if r["id"].startswith(prefix + ".")]
@@ -96,14 +76,15 @@ class Dataset:
                 "frequency": r["frequency"], "effective_date_status": r["effective_date_status"]}
 
     def search(self, query: str, *, requirement_number: int | None = None, component: str | None = None,
-               frequency: str | None = None, effective_status: str | None = None, limit: int = 10) -> list[dict]:
+               frequency: str | None = None, effective_status: str | None = None,
+               limit: int = 10) -> tuple[list[dict], str]:
+        """Ranked summaries plus the search mode. Ranks are fused first, then metadata filters apply."""
         freq = normalize_frequency(frequency) if frequency else None
         if effective_status and effective_status not in EFFECTIVE_STATUSES:
             raise ValueError(f"effective_status must be one of {EFFECTIVE_STATUSES}.")
-        q_tokens = tokens(query)
-        q_id = ID_IN_TEXT.fullmatch((query or "").strip())
+        ranked, mode = self.engine.rank(query)
         results = []
-        for r, fields in self._index:
+        for r, score in ranked:
             if requirement_number is not None and r["requirement_number"] != requirement_number:
                 continue
             if component and not any(component.lower() in c.lower() for c in r.get("applicable_components", [])):
@@ -112,19 +93,10 @@ class Dataset:
                 continue
             if effective_status and r["effective_date_status"] != effective_status:
                 continue
-            score = 0.0
-            if q_id and (r["id"] == q_id.group(0) or r["id"].startswith(q_id.group(0) + ".")):
-                score += 100.0 if r["id"] == q_id.group(0) else 20.0
-            for t in q_tokens:
-                for field, weight in FIELD_WEIGHTS.items():
-                    if tf := fields[field].get(t):
-                        score += weight * (1 + math.log(tf)) * self._idf.get(t, 1.0)
-            if q_tokens and query.lower() in (r["defined_approach_requirement"] or "").lower():
-                score += 5.0  # exact phrase bonus
-            if score > 0 or not q_tokens and not q_id:  # empty query + filters lists matches
-                results.append((score, r))
-        results.sort(key=lambda sr: (-sr[0], id_key(sr[1]["id"])))
-        return [dict(self.summary(r), score=round(s, 2)) for s, r in results[: max(1, min(limit, 50))]]
+            results.append(dict(self.summary(r), score=round(score, 4)))
+            if len(results) >= max(1, min(limit, 50)):
+                break
+        return results, mode
 
 
 def resolve_path() -> Path:

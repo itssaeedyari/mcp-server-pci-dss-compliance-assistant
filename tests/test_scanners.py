@@ -8,7 +8,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from pci_dss_mcp import server
-from pci_dss_mcp.scanners import MAX_INPUT_CHARS, luhn_valid, mask_pans
+from pci_dss_mcp.security import MAX_INPUT_CHARS, luhn_valid, mask_pans
 
 REQUIRED_KEYS = {"severity", "pci_requirement_id", "issue_description", "remediation_step"}
 
@@ -123,7 +123,7 @@ services:
     report = server.audit_infrastructure_config(compose, "docker-compose")
     found = ids(report)
     assert found.count("2.2.1") >= 2 and "1.2.1" in found and "1.3.1" in found and "8.6.2" in found
-    assert not any("6379" in f["issue_description"] for f in report["findings"])
+    assert not any("6379" in json.dumps(f) for f in report["findings"])
     assert "Sup3rS3cretDbPass" not in json.dumps(report)
 
 

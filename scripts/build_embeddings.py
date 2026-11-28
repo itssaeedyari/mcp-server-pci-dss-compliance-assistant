@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Step 4/4 (optional): precompute embeddings for hybrid search.
+
+Downloads the embedding model once (about 90 MB, from Hugging Face) into data/processed/models/ and writes
+data/processed/embeddings.npy plus embeddings.meta.json (local only, gitignored). The MCP server only reads these
+files and never downloads anything; without them, search runs BM25-only. Rerun after rebuilding the dataset.
+Uses PCI_DSS_DATA_PATH if set.
+"""
+
+import json
+import sys
+import time
+from datetime import UTC, datetime
+
+import numpy as np
+
+from pci_dss_mcp.data_loader import DatasetError, load_dataset
+from pci_dss_mcp.search_engine import (
+    MODEL_NAME,
+    TEXT_VERSION,
+    artifact_paths,
+    doc_text,
+    fingerprint,
+)
+
+
+def main() -> int:
+    try:
+        ds = load_dataset()
+    except DatasetError as e:
+        print(e, file=sys.stderr)
+        return 1
+    emb_path, meta_path, model_dir = artifact_paths(ds.source)
+    from fastembed import TextEmbedding
+
+    start = time.perf_counter()
+    model = TextEmbedding(MODEL_NAME, cache_dir=str(model_dir))
+    vectors = np.array(list(model.embed([doc_text(r) for r in ds.records])), dtype=np.float32)
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    np.save(emb_path, vectors, allow_pickle=False)
+    meta_path.write_text(json.dumps({
+        "model": MODEL_NAME, "text_version": TEXT_VERSION, "fingerprint": fingerprint(ds.records),
+        "count": len(ds.records), "dim": int(vectors.shape[1]), "created": datetime.now(UTC).isoformat(),
+    }, indent=2))
+    print(f"Embedded {len(ds.records)} controls with {MODEL_NAME} in {time.perf_counter() - start:.1f}s "
+          f"-> {emb_path} ({vectors.shape[1]} dims)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
