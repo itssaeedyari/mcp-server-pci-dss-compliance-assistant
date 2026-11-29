@@ -1,5 +1,15 @@
 # mcp-server-pci-dss-compliance-assistant
 
+[![CI](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/releases)
+[![License](https://img.shields.io/github/license/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
+[![MCP](https://img.shields.io/badge/MCP-server-purple)](https://modelcontextprotocol.io)
+![PCI DSS](https://img.shields.io/badge/PCI_DSS-v4.0.1-orange)
+![Status](https://img.shields.io/badge/status-experimental-yellow)
+
 An **independent, community-maintained open-source [MCP](https://modelcontextprotocol.io) server** that helps developers check code and configuration for PCI DSS v4.0.1 readiness, and query a PCI DSS knowledge base that **you build locally** from your own copy of the standard.
 
 ![Quick tour: install, build the local dataset, connect an MCP client, then ask questions and audit code](docs/demo.gif)
