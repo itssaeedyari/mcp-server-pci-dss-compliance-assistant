@@ -9,6 +9,9 @@
 [![MCP](https://img.shields.io/badge/MCP-server-purple)](https://modelcontextprotocol.io)
 ![PCI DSS](https://img.shields.io/badge/PCI_DSS-v4.0.1-orange)
 ![Status](https://img.shields.io/badge/status-experimental-yellow)
+[![Stars](https://img.shields.io/github/stars/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/stargazers)
+[![Last commit](https://img.shields.io/github/last-commit/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/commits)
+[![Issues](https://img.shields.io/github/issues/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/issues)
 
 An **independent, community-maintained open-source [MCP](https://modelcontextprotocol.io) server** that helps developers check code and configuration for PCI DSS v4.0.1 readiness, and query a PCI DSS knowledge base that **you build locally** from your own copy of the standard.
 
