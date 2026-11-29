@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Hybrid search: BM25 (rank_bm25) plus local semantic embeddings (fastembed), fused with Reciprocal Rank Fusion.
 
 The server never downloads or writes anything here. scripts/build_embeddings.py downloads the model once and

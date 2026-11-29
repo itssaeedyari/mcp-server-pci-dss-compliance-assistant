@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Setup check: Python version, repo layout, copyright-safe .gitignore rules, source PDF."""
 
 import subprocess

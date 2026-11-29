@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Load the locally built PCI DSS v4.0.1 dataset; lookups in memory, search via search_engine (hybrid)."""
 
 import json

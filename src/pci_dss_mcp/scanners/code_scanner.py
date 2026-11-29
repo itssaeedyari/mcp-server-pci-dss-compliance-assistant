@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Static checks on source code: PAN/SAD exposure, weak crypto, hardcoded secrets, SQL built from strings."""
 
 import itertools

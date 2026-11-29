@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Step 1/3: parse the Requirements 1-12 tables from your local copy of PCI DSS v4.0.1.
 
 Reads  data/raw/PCI-DSS-v4_0_1.pdf

@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Shared finding format for the static scanners. Masking and input checks live in pci_dss_mcp.security."""
 
 from ..security import UNTRUSTED_NOTE, sanitize, wrap_untrusted

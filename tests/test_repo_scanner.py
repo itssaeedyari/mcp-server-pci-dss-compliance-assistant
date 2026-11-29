@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """audit_directory: routing, ignore rules, aggregation, masking, and path/symlink guardrails."""
 
 import json

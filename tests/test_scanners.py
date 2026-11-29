@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Static scanners: detections, PCI mapping, masking of PANs and secrets, and read-only guardrails."""
 
 import json

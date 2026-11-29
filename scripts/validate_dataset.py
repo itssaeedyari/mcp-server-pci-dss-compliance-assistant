@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Step 3/3: validate the local dataset and the CI mock fixture against data/processed/schema.json.
 
 Checks: JSON Schema, unique IDs, field consistency, no page header/footer artifacts in text, and (full

@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Lookup tools, resources and prompts. Runs against the full local dataset or the mock fixture."""
 
 import asyncio

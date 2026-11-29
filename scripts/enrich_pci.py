@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Step 2/3: add rule-based metadata, cross-check against the Prioritized Approach workbook, write the dataset.
 
 Reads  data/processed/pci_dss_v4_0_1.extracted.json            (from scripts/extract_pci.py)

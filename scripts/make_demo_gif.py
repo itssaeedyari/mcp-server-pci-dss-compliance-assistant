@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Render docs/demo.gif, the quick tour at the top of the README (install, build, connect, ask, audit).
 
 Usage, from the repository root:  uv run python scripts/make_demo_gif.py [out.gif] [frames_dir]

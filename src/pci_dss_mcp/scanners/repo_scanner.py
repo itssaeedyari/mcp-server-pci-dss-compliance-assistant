@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Read-only audit of a local project folder: routes files to the code, infrastructure and payment page scanners
 and aggregates the findings into a PCI DSS gap analysis grouped by severity and requirement."""
 

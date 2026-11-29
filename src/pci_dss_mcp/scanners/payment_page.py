@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Payment page checks for PCI DSS 6.4.3 (script authorization/integrity/inventory) and 11.6.1 (tamper detection)."""
 
 import re

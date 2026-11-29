@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Static checks on infrastructure config: Dockerfile, docker-compose, Kubernetes, nginx and Terraform."""
 
 import re

@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """End-to-end: start the real pci-dss-mcp server over stdio and drive it with the MCP client SDK."""
 
 import asyncio

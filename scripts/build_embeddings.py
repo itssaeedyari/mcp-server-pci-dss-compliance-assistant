@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Step 4/4 (optional): precompute embeddings for hybrid search.
 
 Downloads the embedding model once (about 90 MB, from Hugging Face) into data/processed/models/ and writes

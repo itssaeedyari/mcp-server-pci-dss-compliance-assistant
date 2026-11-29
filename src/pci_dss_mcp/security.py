@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """Guardrails shared by every tool: input caps, PAN/track/secret masking, untrusted-content boundaries, audit log."""
 
 import json

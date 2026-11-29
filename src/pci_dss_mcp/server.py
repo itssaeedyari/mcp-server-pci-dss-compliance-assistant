@@ -1,3 +1,5 @@
+# Copyright 2026 Saeed Yari
+# SPDX-License-Identifier: Apache-2.0
 """MCP server: PCI DSS v4.0.1 lookups, SAQ checklists and static PCI checks for code, infrastructure and payment pages.
 
 Read-only by design: no file writes, network calls or subprocesses. The dataset (and cached embeddings) are read
