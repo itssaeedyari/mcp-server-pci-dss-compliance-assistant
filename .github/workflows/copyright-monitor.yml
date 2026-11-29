@@ -22,4 +22,5 @@ jobs:
       - name: Search GitHub for unattributed copies
         run: python scripts/check_copyright_clones.py
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Fine-grained PAT, public repositories read-only: code search across GitHub needs a user token.
+          GITHUB_TOKEN: ${{ secrets.COPYRIGHT_MONITOR_TOKEN }}

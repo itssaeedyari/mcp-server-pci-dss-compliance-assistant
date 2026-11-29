@@ -63,7 +63,7 @@ If you change `doc_text()` in `src/pci_dss_mcp/search_engine.py`, bump `TEXT_VER
 
 ## Checking for unattributed copies (maintainers)
 
-`.github/workflows/copyright-monitor.yml` runs `scripts/check_copyright_clones.py` at 06:00 UTC on the 1st of every month. It searches public GitHub code for strings unique to this project and flags repositories that do not credit the copyright holder, as Apache-2.0 section 4 requires. A failed run means a possible unattributed copy (exit 2) or a failed search (exit 1), and the run log lists the repositories. To run it now, use **Run workflow** on the Actions tab, or run it locally:
+`.github/workflows/copyright-monitor.yml` runs `scripts/check_copyright_clones.py` at 06:00 UTC on the 1st of every month. It searches public GitHub code for strings unique to this project and flags repositories that do not credit the copyright holder, as Apache-2.0 section 4 requires. A failed run means a possible unattributed copy (exit 2) or a failed search (exit 1), and the run log lists the repositories. The workflow authenticates with the `COPYRIGHT_MONITOR_TOKEN` repository secret, a fine-grained personal access token with read-only access to public repositories and no other permissions. It expires, so when runs start failing with HTTP 401, issue a new one and update the secret. To run it now, use **Run workflow** on the Actions tab, or run it locally:
 
 ```bash
 GITHUB_TOKEN=$(gh auth token) uv run python scripts/check_copyright_clones.py
