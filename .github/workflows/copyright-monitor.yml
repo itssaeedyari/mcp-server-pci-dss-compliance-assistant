@@ -1,0 +1,25 @@
+name: Copyright monitor
+
+on:
+  schedule:
+    - cron: "0 6 1 * *"  # 06:00 UTC on the 1st of every month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Exit 2 (possible unattributed copy) or 1 (a search failed) fails the run; the log lists the repositories.
+      - name: Search GitHub for unattributed copies
+        run: python scripts/check_copyright_clones.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
