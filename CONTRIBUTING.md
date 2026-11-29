@@ -10,6 +10,30 @@ PCI DSS documents are copyrighted by PCI Security Standards Council, LLC. This r
 - Do not paste requirement text, testing procedures or guidance into code, comments, tests, issues or pull requests. Requirement IDs (`6.4.3`) and short descriptions in your own words are fine.
 - Tests use synthetic data only. `tests/fixtures/mock_pci_sample.json` holds three made-up controls whose text starts with `MOCK`; keep it that way.
 
+## How to contribute
+
+This project follows gitflow. `main` holds released versions and `develop` is where new work comes together. Both branches are protected: nobody, maintainers included, can push or force-push to them. Every change goes in through a pull request, and CI (`test (3.11)` and `test (3.13)`) must pass before it can be merged.
+
+1. **Open an issue.** Search the existing issues first, then use the [bug report or feature request form](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/issues/new/choose). Typo fixes and other one-line changes can skip to step 3.
+2. **Agree on the approach in the issue.** Comment with how you plan to solve it and wait for a maintainer to confirm and assign the issue to you. This saves you from writing code that cannot be accepted, such as a rule mapped to the wrong requirement.
+3. **Fork the repository and branch from `develop`.**
+
+   ```bash
+   git clone https://github.com/<your-username>/mcp-server-pci-dss-compliance-assistant.git
+   cd mcp-server-pci-dss-compliance-assistant
+   git remote add upstream https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant.git
+   git fetch upstream
+   git switch -c feature/42-short-name upstream/develop
+   ```
+
+   Name the branch `feature/<issue>-<short-name>` for features and documentation, or `fix/<issue>-<short-name>` for bug fixes. Maintainers can branch in this repository instead of a fork.
+4. **Make the change and run the [checks](#checks).** Keep it to one change, with tests. Do not commit generated files, local configs or secrets.
+5. **Open a pull request into `develop`**, never into `main`. Fill in the template and write `Closes #42` in the description so the pull request is linked to its issue and the issue closes when it is merged.
+6. **Respond to the review.** A maintainer reviews every pull request. Answer comments by pushing new commits to the same branch, and do not force-push once the review has started, so the reviewer can see what changed. If your branch conflicts with `develop`, run `git fetch upstream && git merge upstream/develop` and push.
+7. **A maintainer merges it.** Once CI passes and the review is approved, a maintainer squash-merges the pull request into `develop`. Your change ships to `main` with the next release.
+
+By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
+
 ## Setup
 
 ```bash
@@ -71,8 +95,13 @@ GITHUB_TOKEN=$(gh auth token) uv run python scripts/check_copyright_clones.py
 
 A flag is strong evidence, not proof: check the repository by hand before acting. If you add an identifier to `FINGERPRINTS`, first search GitHub for it and make sure nothing else uses it; a common-looking name brings in thousands of unrelated repositories.
 
-## Pull requests
+## Releases and hotfixes (maintainers)
 
-- Keep each pull request focused on one change, with tests.
-- Do not commit generated files, local configs or secrets.
-- By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
+- **Release:** bump `version` in `pyproject.toml` through a normal pull request into `develop`. Then open a pull request from `develop` into `main` and merge it with **Create a merge commit**, never squash: a squash gives `main` a commit that `develop` does not have, and the next release pull request conflicts. After the merge, tag and publish the release on `main`:
+
+  ```bash
+  gh release create v1.1.0 --target main --generate-notes
+  ```
+
+  If `develop` must keep moving while a release is being tested, branch `release/<version>` from `develop`, put only release fixes on it, and open pull requests from it into both `main` and `develop`.
+- **Hotfix:** for an urgent fix to a released version, branch `hotfix/<issue>-<short-name>` from `main` and open a pull request into `main`. Merge it with a merge commit and publish a patch release as above. Then open a second pull request from the same branch into `develop` so the next release does not lose the fix.
