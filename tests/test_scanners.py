@@ -313,3 +313,38 @@ def test_server_package_is_read_only():
     src = Path(server.__file__).parent
     hits = [f"{p.name}: {m.group(0)}" for p in src.rglob("*.py") for m in forbidden.finditer(p.read_text())]
     assert hits == []
+
+
+# ---------------------------------------------------------------- ASVS tags for the companion ASVS server
+
+ASVS_ID = re.compile(r"^V\d{1,2}\.\d{1,2}\.\d{1,2}$")
+
+
+@pytest.mark.parametrize(("report", "pci_id", "asvs"), [
+    (lambda: server.scan_code_snippet_for_pci('cur.execute(f"SELECT * FROM t WHERE id = {x}")', "python"),
+     "6.2.4", ["V1.2.4"]),
+    (lambda: server.scan_code_snippet_for_pci("digest = hashlib.md5(data).hexdigest()"), "3.5.1", ["V11.4.1"]),
+    (lambda: server.scan_code_snippet_for_pci('ctx.set_ciphers("RC4-SHA")'), "4.2.1", ["V12.1.2"]),
+    (lambda: server.scan_code_snippet_for_pci('DB_PASSWORD = "S3cr3t-Pa55word!"'), "8.6.2", ["V13.3.1"]),
+    (lambda: server.audit_infrastructure_config("FROM x\nUSER app\nEXPOSE 21", "dockerfile"), "2.2.4", ["V12.3.1"]),
+    (lambda: server.audit_infrastructure_config("server {\n listen 443 ssl;\n ssl_protocols TLSv1;\n}", "nginx"),
+     "4.2.1", ["V12.1.1"]),
+    (lambda: server.audit_payment_page_html('<script src="https://cdn.example.com/a.js"></script>'), "6.4.3",
+     ["V3.6.1"]),
+])
+def test_findings_carry_asvs_ids(report, pci_id, asvs):
+    assert asvs in [f.get("asvs_requirement_ids") for f in report()["findings"] if f["pci_requirement_id"] == pci_id]
+
+
+def test_asvs_ids_are_well_formed_and_optional():
+    reports = [server.scan_code_snippet_for_pci(f'card = "{REAL_PAN}"\nlogger.info("cvv=%s", card_cvv)'),
+               server.audit_infrastructure_config("FROM x\nEXPOSE 22 5432", "dockerfile")]
+    tags = [t for r in reports for f in r["findings"] for t in f.get("asvs_requirement_ids", [])]
+    assert tags and all(ASVS_ID.match(t) for t in tags)
+    ssh = next(f for f in reports[1]["findings"] if f["pci_requirement_id"] == "2.2.4")
+    assert "asvs_requirement_ids" not in ssh  # network rules have no ASVS counterpart
+
+
+def test_instructions_describe_the_companion_server():
+    assert "OWASP ASVS security assistant" in server.mcp.instructions
+    assert "asvs_requirement_ids" in server.mcp.instructions

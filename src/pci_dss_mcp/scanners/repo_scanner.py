@@ -144,6 +144,7 @@ def _report(root, scanned, skipped, errors, findings, truncated) -> dict:
     for f in findings:
         key = (f["severity"], f["pci_requirement_id"], f["issue_description"])
         g = groups.setdefault(key, {"severity": f["severity"], "pci_requirement_id": f["pci_requirement_id"],
+                                    **{k: f[k] for k in ("related_requirement_ids", "asvs_requirement_ids") if k in f},
                                     "issue_description": f["issue_description"],
                                     "remediation_step": f["remediation_step"], "occurrence_count": 0,
                                     "occurrences": []})
@@ -155,6 +156,7 @@ def _report(root, scanned, skipped, errors, findings, truncated) -> dict:
                                                      [int(p) for p in g["pci_requirement_id"].split(".")],
                                                      g["issue_description"]))
     by_requirement = Counter(f["pci_requirement_id"] for f in findings)
+    by_asvs = Counter(a for f in findings for a in f.get("asvs_requirement_ids", []))
     return {
         "scanner": "repository",
         "root": str(root),
@@ -163,7 +165,9 @@ def _report(root, scanned, skipped, errors, findings, truncated) -> dict:
         "summary": {"total": len(findings),
                     "by_severity": {s: sum(f["severity"] == s for f in findings) for s in SEVERITY_ORDER},
                     "by_requirement": dict(sorted(by_requirement.items(),
-                                                  key=lambda kv: [int(p) for p in kv[0].split(".")]))},
+                                                  key=lambda kv: [int(p) for p in kv[0].split(".")])),
+                    "by_asvs_requirement": dict(sorted(by_asvs.items(),
+                                                       key=lambda kv: [int(p) for p in kv[0][1:].split(".")]))},
         "gap_analysis": ordered,
         "errors": errors,
         "note": NOTE + f" Up to {OCCURRENCES_PER_GROUP} occurrences are listed per finding group.",

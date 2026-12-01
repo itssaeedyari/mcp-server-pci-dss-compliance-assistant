@@ -1,5 +1,7 @@
 # mcp-server-pci-dss-compliance-assistant
 
+<!-- mcp-name: io.github.itssaeedyari/mcp-server-pci-dss-compliance-assistant -->
+
 [![CI](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/releases)
 [![License](https://img.shields.io/github/license/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](LICENSE)
@@ -22,16 +24,17 @@ An **independent, community-maintained open-source [MCP](https://modelcontextpro
 - **Look up the standard:** fetch any of the 249 Requirement 1-12 controls, search them in plain language, group testing procedures for audit prep, list periodic tasks and the controls that became mandatory on 31 March 2025, and build SAQ checklists.
 - **Check your code and config:** flag PANs, card-number variables written to logs, CVV/PIN/track data handling, weak crypto, hardcoded secrets and SQL built from strings in source code; root/privileged containers, exposed ports, weak TLS, public or unencrypted storage and disabled audit logging in Dockerfile, docker-compose, Kubernetes, nginx and Terraform (AWS resources); and missing SRI or weak CSP on payment pages (6.4.3 / 11.6.1).
 - **Audit a whole project:** `audit_directory` walks a local folder read-only, sends each file to the right scanner and returns one gap analysis grouped by severity and PCI DSS requirement.
+- **Cover application security too:** findings carry the matching OWASP ASVS 5.0.0 requirement IDs, and with the companion [OWASP ASVS security assistant](https://github.com/itssaeedyari/mcp-server-asvs-security-assistant) connected the two servers work as one; see [Working with the OWASP ASVS security assistant](#working-with-the-owasp-asvs-security-assistant).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph build["Build once, on your machine"]
-        pdf["PCI DSS v4.0.1 PDF<br/>data/raw/"] --> extract["extract_pci.py"] --> enrich["enrich_pci.py"] --> validate["validate_dataset.py"]
+    subgraph build["Build once, on your machine: pci-dss-mcp-build"]
+        pdf["Your PCI DSS v4.0.1 PDF"] --> extract["extract"] --> enrich["enrich"] --> validate["validate"]
         xlsx["Prioritized Approach .xlsx"] -. cross-check .-> enrich
         validate --> dataset[("pci_dss_v4_0_1.json")]
-        dataset --> embed["build_embeddings.py<br/>(optional)"] --> vectors[("embeddings.npy<br/>+ local model")]
+        dataset --> embed["embeddings<br/>(optional)"] --> vectors[("embeddings.npy<br/>+ local model")]
     end
     subgraph server["pci-dss-mcp server: read-only, offline"]
         tools["server.py<br/>11 tools, 2 resources, 2 prompts"]
@@ -43,13 +46,59 @@ flowchart LR
     dataset --> loader
     vectors --> search
     client["MCP client"] <-- "stdio" --> tools
+    client <-. "stdio, optional" .-> asvssrv["OWASP ASVS security<br/>assistant (separate server)"]
 ```
 
-Nothing from the standard is committed to this repository. The PDF, the dataset, the embeddings and the model live under `data/`, which `.gitignore` keeps local.
+Nothing from the standard is in this repository or in the published package. The dataset, the embeddings and the model live in your user data folder (or under `data/` in a clone, which `.gitignore` keeps local), and the PDF stays wherever you saved it.
 
 ## Quickstart
 
-You need [git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/). uv installs Python 3.11+ for you if needed. Run every command from the repository folder, in this order:
+You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.11+ for you if needed) and your own copy of the standard.
+
+1. **Download the standard.** Get `PCI-DSS-v4_0_1.pdf` from the [PCI SSC Document Library](https://www.pcisecuritystandards.org/document_library/). This project cannot ship it.
+2. **Build your local dataset** (about a minute):
+
+   ```bash
+   uvx --from "mcp-server-pci-dss-compliance-assistant[build]" pci-dss-mcp-build ~/Downloads/PCI-DSS-v4_0_1.pdf
+   ```
+
+   It parses the PDF on your machine, validates the result and writes it to your user data folder, where the server looks for it: `~/.local/share/pci-dss-mcp` on Linux, `~/Library/Application Support/pci-dss-mcp` on macOS, `%LOCALAPPDATA%\pci-dss-mcp` on Windows. Nothing is uploaded. It also downloads a ~90 MB embedding model once for semantic search; add `--no-embeddings` to skip that, or `--workbook path/to/Prioritized-Approach-Tool-For-PCI-DSS-v4_0_1.xlsx` to cross-check against the Prioritized Approach workbook. Rerun it whenever you replace the PDF.
+3. **Add the server to your client** (below). The client starts it with `uvx mcp-server-pci-dss-compliance-assistant`.
+
+Always use the full package name with `uvx`: the short name `pci-dss-mcp` on PyPI belongs to an unrelated project.
+
+### Connect a client
+
+Ready-made configs are in [`examples/`](examples/).
+
+| Client | Example | Where it goes |
+|---|---|---|
+| Claude Desktop | [`claude_desktop_config.json`](examples/claude_desktop_config.json) | Settings > Developer > Edit Config |
+| Cursor | [`cursor_mcp.json`](examples/cursor_mcp.json) | `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` |
+| VS Code | [`vscode_mcp.json`](examples/vscode_mcp.json) | `.vscode/mcp.json` (project), or **MCP: Open User Configuration** for every project |
+| Claude Code | `claude mcp add pci-dss -- uvx mcp-server-pci-dss-compliance-assistant` | Run it in a terminal |
+| Any client, via Docker | [`docker_mcp.json`](examples/docker_mcp.json) | Your client's MCP config; see [Run with Docker](#run-with-docker) |
+
+```json
+{
+  "mcpServers": {
+    "pci-dss": {
+      "command": "uvx",
+      "args": ["mcp-server-pci-dss-compliance-assistant"]
+    }
+  }
+}
+```
+
+VS Code uses `"servers"` instead of `"mcpServers"` and adds `"type": "stdio"` to the entry. Desktop apps may not see your shell's `PATH`: if the server does not start, replace `"uvx"` with the full path from `which uvx` (`where uvx` on Windows).
+
+You don't need to name the tools. Ask normally, for example *"Is this Dockerfile OK for our payment service?"* or *"How must we store card numbers?"*, and the assistant picks the right tools from their descriptions. If it answers from memory instead, add this once as a standing instruction (Cursor: Settings → Rules → User Rules; Claude Desktop: your profile's personal preferences or a Project's instructions):
+
+> For questions about PCI DSS, payment card data, SAQs, or reviews of payment-related code and configuration, use the pci-dss MCP tools and cite the requirement IDs they return.
+
+### Install from source
+
+For development, or to run an unreleased version. You need [git](https://git-scm.com/) and uv. Run every command from the repository folder, in this order:
 
 ```bash
 # 1. Get the code and install dependencies
@@ -60,14 +109,14 @@ uv sync --all-extras
 # 2. Check the setup. Until step 3 it warns that the PDF is missing; that is expected.
 uv run python scripts/preflight_check.py
 
-# 3. Download PCI-DSS-v4_0_1.pdf from the PCI SSC Document Library into data/raw/
-#    (see data/raw/README.md; the Prioritized Approach workbook is optional), then check again:
+# 3. Put PCI-DSS-v4_0_1.pdf in data/raw/ (see data/raw/README.md; the Prioritized Approach workbook is optional),
+#    then check again:
 uv run python scripts/preflight_check.py
 
-# 4. Build your local dataset (about 20 seconds)
+# 4. Build your local dataset in data/processed/ (about 20 seconds)
 uv run python scripts/extract_pci.py       # parse the Requirement 1-12 tables from the PDF
 uv run python scripts/enrich_pci.py        # add metadata, cross-check the workbook, write data/processed/extraction_report.md
-uv run python scripts/validate_dataset.py  # check the result against data/processed/schema.json
+uv run python scripts/validate_dataset.py  # check the result against the dataset schema
 
 # 5. Optional, for semantic search: downloads a ~90 MB model once (about 30 seconds)
 uv run python scripts/build_embeddings.py
@@ -76,56 +125,38 @@ uv run python scripts/build_embeddings.py
 uv run pci-dss-mcp
 ```
 
-The server speaks MCP over stdin/stdout, so in a terminal it just waits for a client (press Ctrl+C to stop). To try it by hand, use the [MCP Inspector](#development). Rerun steps 4 and 5 whenever you replace the PDF.
-
-### Connect a client
-
-Copy one of the ready-made configs from [`examples/`](examples/) and replace `/ABSOLUTE/PATH/TO/mcp-server-pci-dss-compliance-assistant` with the folder you cloned into.
-
-| Client | Example | Where it goes |
-|---|---|---|
-| Claude Desktop | [`claude_desktop_config.json`](examples/claude_desktop_config.json) | Settings > Developer > Edit Config |
-| Cursor | [`cursor_mcp.json`](examples/cursor_mcp.json) | `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` |
-| VS Code | [`vscode_mcp.json`](examples/vscode_mcp.json) | `.vscode/mcp.json` in this repository (uses `${workspaceFolder}`, no path to edit). To use it in your other projects, run **MCP: Open User Configuration** and add the same entry with the absolute path instead of `${workspaceFolder}` |
-| Any client, via Docker | [`docker_mcp.json`](examples/docker_mcp.json) | Your client's MCP config; see [Run with Docker](#run-with-docker) |
-
-- Desktop apps may not see your shell's `PATH`. If the server does not start, replace `"uv"` with the full path from `which uv` (`where uv` on Windows).
-- On Windows, write paths with forward slashes or escaped backslashes, e.g. `"C:/Users/you/mcp-server-pci-dss-compliance-assistant"`.
-
-You don't need to name the tools. Ask normally, for example *"Is this Dockerfile OK for our payment service?"* or *"How must we store card numbers?"*, and the assistant picks the right tools from their descriptions. If it answers from memory instead, add this once as a standing instruction (Cursor: Settings → Rules → User Rules; Claude Desktop: your profile's personal preferences or a Project's instructions):
-
-> For questions about PCI DSS, payment card data, SAQs, or reviews of payment-related code and configuration, use the pci-dss MCP tools and cite the requirement IDs they return.
+The server speaks MCP over stdin/stdout, so in a terminal it just waits for a client (press Ctrl+C to stop). To try it by hand, use the [MCP Inspector](#development). In a client config, run it with `"command": "uv", "args": ["run", "--directory", "/ABSOLUTE/PATH/TO/mcp-server-pci-dss-compliance-assistant", "pci-dss-mcp"]` (on Windows, write the path with forward slashes).
 
 ### Run with Docker
 
-The image contains only the code: no PCI SSC documents, dataset or embedding model. Complete Quickstart steps 1-5 first, then build the image and mount your data read-only, along with any project you want `audit_directory` to scan. From the repository folder:
+The image contains only the code: no PCI SSC documents, dataset or embedding model. Build the dataset first (Quickstart step 2), then mount it read-only, along with any project you want `audit_directory` to scan:
 
 ```bash
-docker build -t pci-dss-mcp .
 docker run -i --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  -v "$PWD/data/processed:/app/data/processed:ro" \
+  -v ~/.local/share/pci-dss-mcp:/app/data/processed:ro \
   -v /path/to/your/project:/workspace:ro \
-  pci-dss-mcp
+  ghcr.io/itssaeedyari/mcp-server-pci-dss-compliance-assistant:latest
 ```
 
-Then ask for `audit_directory` on `/workspace`. The container runs as the non-root `appuser` and works with `--network none`: search loads the embedding model from the mounted folder. For an MCP client, use [`examples/docker_mcp.json`](examples/docker_mcp.json) and replace both placeholder paths.
+Use your platform's data folder from step 2 (or `data/processed` in a clone), and pin a version tag such as `:1.1.0` instead of `:latest` if you prefer. Then ask for `audit_directory` on `/workspace`. The container runs as the non-root `appuser` and works with `--network none`: search loads the embedding model from the mounted folder. For an MCP client, use [`examples/docker_mcp.json`](examples/docker_mcp.json) and replace both placeholder paths. To build the image yourself from a clone: `docker build -t pci-dss-mcp .`
 
 ### Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PCI_DSS_DATA_PATH` | `data/processed/pci_dss_v4_0_1.json` (Docker: `/app/data/processed/pci_dss_v4_0_1.json`) | Dataset file to load (CI uses `tests/fixtures/mock_pci_sample.json`) |
+| `PCI_DSS_DATA_PATH` | `data/processed/pci_dss_v4_0_1.json` in the current folder or a clone, else `pci_dss_v4_0_1.json` in your user data folder (Docker: `/app/data/processed/pci_dss_v4_0_1.json`) | Dataset file to load (CI uses `tests/fixtures/mock_pci_sample.json`) |
 | `PCI_MCP_AUDIT_LOG` | off | Set to `1` for one JSON line per tool call on stderr (tool, status, latency, finding count; never inputs) |
 
 ### Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `PCI DSS dataset not found` when the server starts | Run Quickstart step 4, or point `PCI_DSS_DATA_PATH` at a dataset file. |
-| Preflight fails the `git check-ignore` checks | Clone with git: a ZIP download has no git metadata. |
-| `extract_pci.py` says the PDF is missing | The file must be named exactly `data/raw/PCI-DSS-v4_0_1.pdf`. |
-| Search results show `"search_mode": "lexical"` | Run `scripts/build_embeddings.py` (again after rebuilding the dataset). |
-| The client says the server failed to start | Use the full path to `uv` as `command`, and check the folder path in `args`. |
+| `PCI DSS dataset not found` when the server starts | Run `pci-dss-mcp-build` (Quickstart step 2), or point `PCI_DSS_DATA_PATH` at a dataset file. |
+| `pci-dss-mcp-build: error: missing build dependency` | Include the `[build]` extra: `uvx --from "mcp-server-pci-dss-compliance-assistant[build]" pci-dss-mcp-build ...` |
+| `pci-dss-mcp-build` says the PDF does not exist | Check the path you passed. From source, the file must be named exactly `data/raw/PCI-DSS-v4_0_1.pdf`. |
+| Search results show `"search_mode": "lexical"` | Rerun `pci-dss-mcp-build` without `--no-embeddings` (from source: `scripts/build_embeddings.py`), again after rebuilding the dataset. |
+| The client says the server failed to start | Use the full path to `uvx` (or `uv`) as `command`. From source, check the folder path in `args`. |
+| Preflight fails the `git check-ignore` checks | From source, clone with git: a ZIP download has no git metadata. |
 | Docker: `PCI_DSS_DATA_PATH is set to '/app/data/processed/...', but that file does not exist` | Mount your `data/processed` folder: `-v /path/to/data/processed:/app/data/processed:ro`. |
 | `audit_directory`: `directory_path does not exist or cannot be resolved` | Check the path. In Docker, pass the container path (`/workspace`), not the folder's path on your machine. |
 | `audit_directory`: `Refusing to scan ...: it is a system or home root` | Point it at a project folder. Exact system paths (`/etc`, `/var`, ...), the filesystem root and your home folder itself are refused; subfolders such as `/var/www` are fine. |
@@ -165,7 +196,7 @@ Example search result:
 }
 ```
 
-Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_description` and a `remediation_step`, plus a line or location and masked evidence where available:
+Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_description` and a `remediation_step`, plus `asvs_requirement_ids` when an OWASP ASVS 5.0.0 requirement covers the same issue, and a line or location and masked evidence where available:
 
 ```json
 {
@@ -173,6 +204,7 @@ Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_descri
   "pci_requirement_id": "4.2.1",
   "issue_description": "Weak TLS/SSL protocols enabled: TLSv1.",
   "remediation_step": "Use 'ssl_protocols TLSv1.2 TLSv1.3;'.",
+  "asvs_requirement_ids": ["V12.1.1"],
   "line": 4,
   "evidence": "<scanned_artifact>ssl_protocols TLSv1 TLSv1.2;</scanned_artifact>"
 }
@@ -185,6 +217,7 @@ Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_descri
   "issue_description": "Unmasked PAN found in code, data or a comment.",
   "remediation_step": "Remove the PAN. Never hardcode or log full PANs; ...",
   "related_requirement_ids": ["3.4.1"],
+  "asvs_requirement_ids": ["V14.2.4"],
   "line": 3,
   "evidence": "<scanned_artifact>card = \"453914******6467\"</scanned_artifact>"
 }
@@ -201,12 +234,15 @@ Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_descri
     "total": 15,
     "by_severity": {"critical": 1, "high": 9, "medium": 2, "low": 3},
     "by_requirement": {"1.3.1": 1, "2.2.1": 3, "2.2.4": 1, "2.2.6": 1, "3.5.1": 1, "4.2.1": 2, "6.2.4": 4,
-                       "6.4.3": 1, "8.6.2": 1}
+                       "6.4.3": 1, "8.6.2": 1},
+    "by_asvs_requirement": {"V14.2.4": 1, "...": "..."}
   },
   "gap_analysis": [
     {
       "severity": "critical",
       "pci_requirement_id": "3.5.1",
+      "related_requirement_ids": ["3.4.1"],
+      "asvs_requirement_ids": ["V14.2.4"],
       "issue_description": "Unmasked PAN found in code, data or a comment.",
       "remediation_step": "Remove the PAN. Never hardcode or log full PANs; ...",
       "occurrence_count": 1,
@@ -234,6 +270,33 @@ Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_descri
 |---|---|---|
 | `pci_code_review_prompt` | `code_or_diff`, `language` | Run the code scanner, confirm each finding with `get_requirement_details`, review what the scanner cannot see, report a severity-ordered table |
 | `pci_architecture_audit_prompt` | `architecture_description` | Map the cardholder data flow and CDE, check segmentation (Req 1), stored data (Req 3) and transmission (Req 4), output a gap table |
+
+<a id="working-with-the-owasp-asvs-security-assistant"></a>
+
+## Working with the OWASP ASVS security assistant
+
+PCI DSS Requirement 6.2.4 asks you to prevent common software attacks; the [OWASP ASVS security assistant](https://github.com/itssaeedyari/mcp-server-asvs-security-assistant) is a separate, companion MCP server that spells out what that means for application code. It ships with OWASP ASVS 5.0.0 (no dataset to build) and scans code, HTTP headers and nginx for issues such as unsafe deserialization, JWT signature bypasses, disabled TLS verification and missing security headers. This server works without it; connect both for payment applications. MCP servers do not call each other: the assistant in your client uses both, and each server tells it how to use the other.
+
+- **Shared IDs.** Findings here carry `asvs_requirement_ids`; its requirements, checklists and findings carry `pci_dss_ids`. Each server's instructions tell the model to look the other standard's IDs up on the other server.
+- **Mapping and conflicts.** Its `get_pci_dss_mapping` lists the ASVS requirements behind a PCI DSS requirement (and back), and notes where the standards disagree, such as password composition (8.3.6), periodic password changes (8.3.9) and lockout (8.3.4). For systems in PCI DSS scope the PCI DSS rule applies.
+- **One review.** Its `unified_compliance_review_prompt` runs both servers' `audit_directory` on the same folder and merges findings that share a file and line into one table with PCI DSS, ASVS and CWE columns. `pci_code_review_prompt` here also runs its code scanner when it is connected.
+
+Both servers in one client (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "pci-dss": {
+      "command": "uvx",
+      "args": ["mcp-server-pci-dss-compliance-assistant"]
+    },
+    "asvs": {
+      "command": "uvx",
+      "args": ["mcp-server-asvs-security-assistant"]
+    }
+  }
+}
+```
 
 ## Search
 
@@ -285,12 +348,13 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it cov
   - [ ] Add **SARIF v2.1.0** output export to `audit_directory` for native GitHub Code Scanning integration.
   - [ ] Optional: read requirement IDs from official SAQ PDFs you download into `data/raw/` (SAQ A, A-EP, D for Merchants, D for Service Providers) for exact SAQ checklists; fall back to the approximate mapping when they are missing.
 - **v1.2 — Cross-Framework Mappings & CDE Scoping**
-  - [ ] Cross-map PCI DSS v4.0.1 controls to **OWASP ASVS**, **NIST 800-53**, and **ISO 27001**.
+  - [x] Cross-map PCI DSS v4.0.1 controls to **OWASP ASVS** (findings carry ASVS IDs; the mapping lives in the companion [OWASP ASVS security assistant](https://github.com/itssaeedyari/mcp-server-asvs-security-assistant)).
+  - [ ] Cross-map PCI DSS v4.0.1 controls to **NIST 800-53** and **ISO 27001**.
   - [ ] Add a CDE segmentation & scope analyzer for `docker-compose` and Terraform topologies.
   - [ ] Add a *Customized Approach* Controls Matrix template generator.
 - **v1.3 — Remote Team Server & Registry**
   - [ ] Support **Streamable HTTP** transport with optional API key / OAuth authentication for **self-hosted, internal-only team deployments** (requiring organizations to supply their own locally extracted PCI SSC dataset).
-  - [ ] Automated multi-arch Docker image publishing to `ghcr.io` on release tags.
+  - [x] Automated multi-arch Docker image publishing to `ghcr.io` on release tags (with PyPI and MCP Registry publishing, from v1.1.0).
 
 ## License
 

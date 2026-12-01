@@ -2,8 +2,10 @@
   "servers": {
     "pci-dss": {
       "type": "stdio",
-      "command": "uv",
-      "args": ["run", "--directory", "${workspaceFolder}", "pci-dss-mcp"]
+      "command": "uvx",
+      "args": [
+        "mcp-server-pci-dss-compliance-assistant"
+      ]
     }
   }
 }

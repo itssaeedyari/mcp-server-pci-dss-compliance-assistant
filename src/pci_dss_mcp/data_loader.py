@@ -5,6 +5,7 @@
 import json
 import os
 import re
+import sys
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
@@ -12,7 +13,8 @@ from pathlib import Path
 from .search_engine import SearchEngine
 
 ENV_VAR = "PCI_DSS_DATA_PATH"
-DEFAULT_RELATIVE = Path("data/processed/pci_dss_v4_0_1.json")
+DATASET_FILE = "pci_dss_v4_0_1.json"
+DEFAULT_RELATIVE = Path("data/processed") / DATASET_FILE
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_FIELDS = ("id", "requirement_number", "section_title", "defined_approach_requirement",
                    "testing_procedures", "frequency", "effective_date_status")
@@ -24,10 +26,23 @@ FREQUENCIES = {
 }
 EFFECTIVE_STATUSES = ("immediate", "post_march_2025")
 BUILD_STEPS = (
-    "Build it locally: put PCI-DSS-v4_0_1.pdf in data/raw/ (see data/raw/README.md), then run\n"
-    "  python scripts/extract_pci.py\n  python scripts/enrich_pci.py\n  python scripts/validate_dataset.py\n"
-    f"or set {ENV_VAR} to a dataset file (e.g. tests/fixtures/mock_pci_sample.json for testing)."
+    "Build it from your own copy of PCI-DSS-v4_0_1.pdf (PCI SSC Document Library):\n"
+    '  uvx --from "mcp-server-pci-dss-compliance-assistant[build]" pci-dss-mcp-build /path/to/PCI-DSS-v4_0_1.pdf\n'
+    "From a clone of the repository: put the PDF in data/raw/, then run python scripts/extract_pci.py,\n"
+    "scripts/enrich_pci.py and scripts/validate_dataset.py.\n"
+    f"Or set {ENV_VAR} to a dataset file (e.g. tests/fixtures/mock_pci_sample.json for testing)."
 )
+
+
+def user_data_dir() -> Path:
+    """Per-user folder where pci-dss-mcp-build writes the dataset and the server looks for it."""
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "pci-dss-mcp"
 
 
 class DatasetError(RuntimeError):
@@ -107,10 +122,12 @@ def resolve_path() -> Path:
         if not path.is_file():
             raise DatasetError(f"{ENV_VAR} is set to '{path}', but that file does not exist.\n{BUILD_STEPS}")
         return path
-    for path in (Path.cwd() / DEFAULT_RELATIVE, REPO_ROOT / DEFAULT_RELATIVE):
+    candidates = (Path.cwd() / DEFAULT_RELATIVE, REPO_ROOT / DEFAULT_RELATIVE, user_data_dir() / DATASET_FILE)
+    for path in candidates:
         if path.is_file():
             return path
-    raise DatasetError(f"PCI DSS dataset not found at {DEFAULT_RELATIVE}.\n{BUILD_STEPS}")
+    raise DatasetError(f"PCI DSS dataset not found (looked in {DEFAULT_RELATIVE} and {candidates[-1]}).\n"
+                       f"{BUILD_STEPS}")
 
 
 def load_dataset(path: Path | None = None) -> Dataset:

@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # PCI DSS compliance assistant MCP server over stdio.
-# The image contains code only: no PCI SSC documents, no dataset, no embedding model. Mount your locally built
-# data/processed folder read-only at run time (and, for audit_directory, the project to scan). See README.md.
+# The image contains code only: no PCI SSC documents, no dataset, no embedding model. Mount the folder that
+# pci-dss-mcp-build wrote (or data/processed in a clone) read-only at run time, and for audit_directory the project
+# to scan. See README.md.
 
 FROM python:3.11-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.12.19 /uv /bin/uv

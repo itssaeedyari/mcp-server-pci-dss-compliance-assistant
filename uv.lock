@@ -669,7 +669,7 @@ cli = [
 
 [[package]]
 name = "mcp-server-pci-dss-compliance-assistant"
-version = "1.0.1"
+version = "1.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastembed" },
@@ -682,6 +682,12 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+build = [
+    { name = "jsonschema" },
+    { name = "openpyxl" },
+    { name = "pdfplumber" },
+    { name = "pymupdf" },
+]
 dev = [
     { name = "jsonschema" },
     { name = "openpyxl" },
@@ -695,20 +701,21 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastembed" },
-    { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.26.0" },
+    { name = "jsonschema", marker = "extra == 'build'", specifier = ">=4.26.0" },
     { name = "mcp", extras = ["cli"], specifier = ">=2.3,<3" },
+    { name = "mcp-server-pci-dss-compliance-assistant", extras = ["build"], marker = "extra == 'dev'" },
     { name = "numpy" },
-    { name = "openpyxl", marker = "extra == 'dev'", specifier = ">=3.1.5" },
-    { name = "pdfplumber", marker = "extra == 'dev'" },
+    { name = "openpyxl", marker = "extra == 'build'", specifier = ">=3.1.5" },
+    { name = "pdfplumber", marker = "extra == 'build'" },
     { name = "pillow", marker = "extra == 'dev'", specifier = ">=13.0.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
-    { name = "pymupdf", marker = "extra == 'dev'" },
+    { name = "pymupdf", marker = "extra == 'build'" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rank-bm25" },
     { name = "ruff", marker = "extra == 'dev'" },
 ]
-provides-extras = ["dev"]
+provides-extras = ["build", "dev"]
 
 [[package]]
 name = "mcp-types"

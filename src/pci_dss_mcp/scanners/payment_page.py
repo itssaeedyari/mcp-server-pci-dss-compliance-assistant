@@ -49,18 +49,19 @@ def _script_findings(parser: _PageParser) -> list[dict]:
         if src.lower().startswith("http://"):
             out.append(finding("high", "6.4.3", "Script loaded over plain HTTP.",
                                "Serve every payment page script over HTTPS.", line=line, evidence=src,
-                               related=["4.2.1"]))
+                               related=["4.2.1"], asvs=["V12.2.1"]))
         if external and not s["integrity"]:
             out.append(finding("high", "6.4.3", "External script without Subresource Integrity (SRI).",
                                "Add integrity=\"sha384-...\" and crossorigin=\"anonymous\", and record the script with "
-                               "its business justification in your script inventory.", line=line, evidence=src))
+                               "its business justification in your script inventory.", line=line, evidence=src,
+                               asvs=["V3.6.1"]))
         elif s["integrity"] and not all(t.startswith(SRI_ALGOS) for t in s["integrity"].split()):
             out.append(finding("medium", "6.4.3", "Integrity attribute uses an unsupported hash.",
-                               "Use sha256, sha384 or sha512 SRI hashes.", line=line, evidence=src))
+                               "Use sha256, sha384 or sha512 SRI hashes.", line=line, evidence=src, asvs=["V3.6.1"]))
         elif external and not s["crossorigin"]:
             out.append(finding("low", "6.4.3", "Script has SRI but no crossorigin attribute.",
                                "Add crossorigin=\"anonymous\" so the browser can enforce the integrity check.",
-                               line=line, evidence=src))
+                               line=line, evidence=src, asvs=["V3.6.1"]))
     return out
 
 
@@ -75,7 +76,8 @@ def _csp_findings(policies: list[tuple[str, str]], require_csp: bool = True) -> 
                            "Only a report-only CSP is set, so unauthorized scripts are not blocked." if report_only
                            else "No Content-Security-Policy restricts which scripts can run on the page.",
                            "Send an enforced Content-Security-Policy with a strict script-src (nonces or hashes, plus "
-                           "the specific third-party origins you have authorized).", related=["11.6.1"]))
+                           "the specific third-party origins you have authorized).", related=["11.6.1"],
+                           asvs=["V3.4.3"]))
         return out, {"enforced": False, "script_src": None}
     directives = {}
     # shortcut: with several enforced policies only the first occurrence of each directive is checked; evaluate
@@ -87,7 +89,8 @@ def _csp_findings(policies: list[tuple[str, str]], require_csp: bool = True) -> 
     summary = {"enforced": True, "script_src": wrap_untrusted(" ".join(script_src)) if script_src is not None else None}
     if script_src is None:
         out.append(finding("high", "6.4.3", "CSP has neither script-src nor default-src, so scripts are unrestricted.",
-                           "Add a script-src directive listing only authorized sources.", related=["11.6.1"]))
+                           "Add a script-src directive listing only authorized sources.", related=["11.6.1"],
+                           asvs=["V3.4.3"]))
         return out, summary
     has_nonce_or_hash = any(s.startswith(("'nonce-", "'sha256-", "'sha384-", "'sha512-")) for s in script_src)
     if "'unsafe-inline'" in script_src:
@@ -95,20 +98,20 @@ def _csp_findings(policies: list[tuple[str, str]], require_csp: bool = True) -> 
                            "script-src allows 'unsafe-inline'" + (" (ignored by modern browsers because a nonce/hash "
                                                                   "is present)." if has_nonce_or_hash else "."),
                            "Remove 'unsafe-inline'; authorize inline scripts with nonces or hashes.",
-                           related=["11.6.1"]))
+                           related=["11.6.1"], asvs=["V3.4.3"]))
     if "'unsafe-eval'" in script_src:
         out.append(finding("high", "6.4.3", "script-src allows 'unsafe-eval'.",
                            "Remove 'unsafe-eval' and refactor code that relies on eval/new Function.",
-                           related=["11.6.1"]))
+                           related=["11.6.1"], asvs=["V3.4.3"]))
     broad = sorted(BROAD_SOURCES & set(script_src))
     if broad:
         out.append(finding("high", "6.4.3", f"script-src allows overly broad sources: {' '.join(broad)}.",
                            "List specific, authorized origins instead of wildcards or whole schemes.",
-                           related=["11.6.1"]))
+                           related=["11.6.1"], asvs=["V3.4.3"]))
     if "report-uri" not in directives and "report-to" not in directives:
         out.append(finding("low", "11.6.1", "CSP has no report-uri/report-to, so violations are not reported.",
                            "Add CSP reporting (or another change- and tamper-detection mechanism) that alerts on "
-                           "unauthorized script or header changes.", related=["6.4.3"]))
+                           "unauthorized script or header changes.", related=["6.4.3"], asvs=["V3.4.7"]))
     return out, summary
 
 
