@@ -7,7 +7,7 @@ from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests/fixtures/mock_pci_sample.json"
-SCHEMA = ROOT / "data/processed/schema.json"
+SCHEMA = ROOT / "src/pci_dss_build/schema.json"
 
 
 def test_mock_fixture_matches_schema():

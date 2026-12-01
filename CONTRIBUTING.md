@@ -42,7 +42,7 @@ Scanners live in `src/pci_dss_mcp/scanners/`:
 | `repo_scanner.py` | Walks a folder and routes files to the scanners above |
 
 1. **Create findings with `finding()`.** `issue_description` and `remediation_step` must be fixed text written by you. Never put values from the scanned input in them: file names, URLs, config values and code belong in `evidence` or `location`, which are wrapped in `<scanned_artifact>` tags so a model treats them as data, not instructions.
-2. **Map to the most specific requirement.** Use the ID whose requirement actually covers the issue, and explain the choice in the pull request. Add `related=[...]` for secondary IDs.
+2. **Map to the most specific requirement.** Use the ID whose requirement actually covers the issue, and explain the choice in the pull request. Add `related=[...]` for secondary IDs. If an OWASP ASVS 5.0.0 requirement covers the same issue, add `asvs=[...]` with its ID (e.g. `asvs=["V1.2.4"]`) so the companion [OWASP ASVS security assistant](https://github.com/itssaeedyari/mcp-server-asvs-security-assistant) can link the finding; use an ID that its PCI DSS mapping lists for this requirement or a related one.
 3. **Pick a severity:** `critical` for exposed cardholder data or keys, `high` for directly exploitable weaknesses, `medium` for hardening gaps, `low` for informational issues.
 4. **Test both directions.** Add a test that triggers the rule and one that shows a correct configuration does not. Build card numbers with `luhn_valid` (see `tests/test_scanners.py`) and use obviously fake secrets. Never use real card numbers or credentials.
 5. **Keep the server read-only.** No file writes, network calls or subprocesses in `src/`. `tests/test_scanners.py::test_server_package_is_read_only` enforces this.
@@ -70,6 +70,30 @@ GITHUB_TOKEN=$(gh auth token) uv run python scripts/check_copyright_clones.py
 ```
 
 A flag is strong evidence, not proof: check the repository by hand before acting. If you add an identifier to `FINGERPRINTS`, first search GitHub for it and make sure nothing else uses it; a common-looking name brings in thousands of unrelated repositories.
+
+## Publishing (maintainers)
+
+Publishing a GitHub release for a tag `vX.Y.Z` on `main` runs [`.github/workflows/release.yml`](.github/workflows/release.yml). It checks that the tag matches the version, runs lint and tests, builds the package, installs the built wheel in a clean environment to check it, and then publishes:
+
+- the package to **PyPI**, with Trusted Publishing (GitHub's OIDC token; no API token is stored anywhere);
+- a multi-arch (amd64, arm64) Docker image to **ghcr.io**, tagged `X.Y.Z`, `X.Y` and `latest`;
+- the server to the **MCP Registry** (`io.github.itssaeedyari/mcp-server-pci-dss-compliance-assistant`), after PyPI, because the registry checks the `mcp-name` line in the package README.
+
+Running the workflow by hand (**Actions → Release → Run workflow**) is a dry run: it builds, tests and publishes to **TestPyPI** only.
+
+**One-time setup**
+
+1. On [pypi.org](https://pypi.org/manage/account/publishing/) add a *pending publisher*: project `mcp-server-pci-dss-compliance-assistant`, owner `itssaeedyari`, repository `mcp-server-pci-dss-compliance-assistant`, workflow `release.yml`, environment `pypi`. Do the same on [test.pypi.org](https://test.pypi.org/manage/account/publishing/) with environment `testpypi`.
+2. In the repository's **Settings → Environments**, create `pypi` and `testpypi`. Limit `pypi` to tags matching `v*` and, if you like, require your approval before it runs.
+3. After the first release, open the `mcp-server-pci-dss-compliance-assistant` package under your GitHub profile's **Packages**, make it public, and link it to this repository.
+4. The MCP Registry needs no setup: the workflow's GitHub login proves you own the `io.github.itssaeedyari/` namespace.
+
+**Each release**
+
+1. Bump the version in `pyproject.toml` and in both `version` fields of `server.json`, then run `uv lock`. `tests/test_release_metadata.py` fails if they disagree.
+2. Optionally do the dry run, then try the package from TestPyPI: `uvx --index https://test.pypi.org/simple/ --index-strategy unsafe-best-match mcp-server-pci-dss-compliance-assistant@X.Y.Z`.
+3. Publish the GitHub release for tag `vX.Y.Z` on `main`. PyPI never accepts the same version twice, so a fix after publishing needs a new patch version.
+4. Update the wiki pages that show versions or setup steps (Installation, Connecting-Clients, Tools-Reference).
 
 ## Pull requests
 

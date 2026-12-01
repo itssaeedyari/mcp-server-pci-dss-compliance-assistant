@@ -1,0 +1,35 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.itssaeedyari/mcp-server-pci-dss-compliance-assistant",
+  "title": "PCI DSS Compliance Assistant",
+  "description": "PCI DSS v4.0.1 lookups from your own copy of the standard, plus PCI checks for code and config",
+  "repository": {
+    "url": "https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant",
+    "source": "github"
+  },
+  "version": "1.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "mcp-server-pci-dss-compliance-assistant",
+      "version": "1.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "PCI_DSS_DATA_PATH",
+          "description": "Dataset file, if not in the default folder that pci-dss-mcp-build writes to",
+          "isRequired": false
+        },
+        {
+          "name": "PCI_MCP_AUDIT_LOG",
+          "description": "Set to 1 to log tool-call metadata (never inputs or results) to stderr",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
