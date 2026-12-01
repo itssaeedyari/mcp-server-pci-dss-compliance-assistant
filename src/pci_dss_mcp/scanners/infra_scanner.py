@@ -33,7 +33,8 @@ def _port_finding(port: int, where: str, *, line=None, location=None, internet=F
                        "Do not run remote-admin or plaintext file-transfer services in containers or expose them "
                        "publicly; use a bastion/VPN with MFA, and SFTP instead of FTP.",
                        line=line, location=location, evidence=evidence,
-                       related=(["2.2.5"] if port in INSECURE_PORTS else []) + ["1.3.1"])
+                       related=(["2.2.5"] if port in INSECURE_PORTS else []) + ["1.3.1"],
+                       asvs=["V12.3.1"] if port in INSECURE_PORTS else None)
     return finding("high" if internet else "medium", "1.3.1", f"{name} port {port} exposed {where}.",
                    "Keep databases and caches on internal networks only; allow just the application tier through "
                    "network security controls.", line=line, location=location, evidence=evidence,
@@ -218,6 +219,7 @@ def _kubernetes(text: str) -> list[dict]:
 
 # ---------------------------------------------------------------- nginx
 
+HEADER_ASVS = {"Content-Security-Policy": "V3.4.3", "X-Content-Type-Options": "V3.4.4", "X-Frame-Options": "V3.4.6"}
 WEAK_PROTOCOLS = {"SSLv2", "SSLv3", "TLSv1", "TLSv1.1"}
 WEAK_CIPHER_PARTS = ("RC4", "DES", "MD5", "NULL", "EXPORT", "EXP-", "ADH", "AECDH", "LOW")
 
@@ -231,7 +233,8 @@ def _nginx(text: str) -> list[dict]:
             weak = sorted(set(m.group(1).split()) & WEAK_PROTOCOLS)
             if weak:
                 out.append(finding("high", "4.2.1", f"Weak TLS/SSL protocols enabled: {', '.join(weak)}.",
-                                   "Use 'ssl_protocols TLSv1.2 TLSv1.3;'.", line=no, evidence=line))
+                                   "Use 'ssl_protocols TLSv1.2 TLSv1.3;'.", line=no, evidence=line,
+                                   asvs=["V12.1.1"]))
         if m := re.search(r"\bssl_ciphers\s+['\"]?([^;'\"]+)", line):
             weak = [c for c in m.group(1).split(":")
                     if c and c[0] not in "!-" and (c.upper() == "ALL" or any(w in c.upper() for w in WEAK_CIPHER_PARTS))]
@@ -239,33 +242,35 @@ def _nginx(text: str) -> list[dict]:
                 out.append(finding("high", "4.2.1", "Weak cipher suites allowed (RC4, DES/3DES, MD5, NULL, EXPORT or "
                                    "anonymous suites).",
                                    "Allow only AEAD suites (ECDHE with AES-GCM or ChaCha20-Poly1305) and exclude "
-                                   "!aNULL:!eNULL:!RC4:!3DES:!MD5.", line=no, evidence=line))
+                                   "!aNULL:!eNULL:!RC4:!3DES:!MD5.", line=no, evidence=line, asvs=["V12.1.2"]))
         if re.search(r"\bserver_tokens\s+on\s*;", line):
             out.append(finding("low", "2.2.6", "server_tokens on discloses the nginx version.",
-                               "Set 'server_tokens off;'.", line=no, evidence=line))
+                               "Set 'server_tokens off;'.", line=no, evidence=line, asvs=["V13.4.6"]))
         if re.search(r"\bautoindex\s+on\s*;", line):
             out.append(finding("medium", "2.2.6", "Directory listing (autoindex) is enabled.",
-                               "Set 'autoindex off;'.", line=no, evidence=line))
+                               "Set 'autoindex off;'.", line=no, evidence=line, asvs=["V13.4.3"]))
     if not re.search(r"\bserver_tokens\s+off\s*;", body) and not any(f["pci_requirement_id"] == "2.2.6"
                                                                        and "server_tokens" in f["issue_description"]
                                                                        for f in out):
         out.append(finding("low", "2.2.6", "server_tokens is not set to off (nginx shows its version by default).",
-                           "Add 'server_tokens off;' in the http block."))
+                           "Add 'server_tokens off;' in the http block.", asvs=["V13.4.6"]))
     uses_tls = re.search(r"\blisten\s+[^;]*\bssl\b|\bssl_certificate\b", body)
     if uses_tls and not re.search(r"add_header\s+Strict-Transport-Security", body, re.IGNORECASE):
         out.append(finding("medium", "4.2.1", "HSTS header (Strict-Transport-Security) is not set.",
-                           "add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;"))
+                           "add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;",
+                           asvs=["V3.4.1"]))
     if re.search(r"\blisten\s+(?:[\d.:\[\]]*:)?80\b(?![^;]*\bssl\b)", body) and not re.search(
             r"return\s+30[178]\s+https://|rewrite\s+\S+\s+https://", body):
         out.append(finding("medium", "4.2.1", "Plain HTTP listener without a redirect to HTTPS.",
-                           "Redirect port 80 to HTTPS (return 301 https://$host$request_uri;)."))
+                           "Redirect port 80 to HTTPS (return 301 https://$host$request_uri;).", asvs=["V12.2.1"]))
     for header, fix in (("Content-Security-Policy", "add_header Content-Security-Policy \"default-src 'self'\" always;"),
                         ("X-Content-Type-Options", "add_header X-Content-Type-Options nosniff always;"),
                         ("X-Frame-Options", "add_header X-Frame-Options DENY always; (or CSP frame-ancestors)")):
         if not re.search(rf"add_header\s+{header}\b", body, re.IGNORECASE):
             out.append(finding("medium" if header == "Content-Security-Policy" else "low", "6.2.4",
                                f"Security header {header} is not set (helps prevent XSS/clickjacking).", fix,
-                               related=["6.4.3"] if header == "Content-Security-Policy" else None))
+                               related=["6.4.3"] if header == "Content-Security-Policy" else None,
+                               asvs=[HEADER_ASVS[header]]))
     return out
 
 
@@ -368,7 +373,7 @@ def _terraform(text: str) -> list[dict]:
         if re.search(r"^\s*enable_log_file_validation\s*=\s*false", body, re.MULTILINE):
             out.append(finding("medium", "10.3.4", "Log file validation is disabled, so changes to audit logs would "
                                "go undetected.", "Set enable_log_file_validation = true.", location=loc, line=line,
-                               related=["10.2.1"]))
+                               related=["10.2.1"], asvs=["V16.4.2"]))
     return out
 
 

@@ -40,6 +40,14 @@ DISCLAIMER = ("Independent community tool, not affiliated with or endorsed by PC
               "readiness only and are not a PCI DSS assessment.")
 SAQ_TYPES = {"A": "SAQ-A", "AEP": "SAQ-A-EP", "D": "SAQ-D", "DMERCHANT": "SAQ-D", "DSP": "SAQ-D",
              "DSERVICEPROVIDER": "SAQ-D"}
+COMPANION = ("Working with the OWASP ASVS security assistant: if that server is also connected (tools such as "
+             "search_asvs_requirements, get_asvs_requirement and scan_code_for_security_issues), use both together "
+             "for application security. Scanner findings here carry asvs_requirement_ids: look those up there with "
+             "get_asvs_requirement. Its findings carry pci_dss_ids: confirm those here with get_requirement_details. "
+             "Its get_pci_dss_mapping lists the application security requirements behind a PCI DSS requirement and "
+             "notes where the two standards conflict; for systems in PCI DSS scope the PCI DSS rule applies. For a "
+             "combined review of a project, run both servers' audit_directory on the same folder and merge findings "
+             "that share a file and line.")
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 mcp = MCPServer(
@@ -50,7 +58,7 @@ mcp = MCPServer(
                   "the conversation involves PCI DSS, payment card security, cardholder data (PAN, CVV, track data), "
                   "SAQs or assessments, or reviewing payment-related code and configuration, even if the user does "
                   "not mention the tools. Prefer them over answering from memory and cite the requirement IDs they "
-                  "return. " + UNTRUSTED_NOTE + " "
+                  "return. " + COMPANION + " " + UNTRUSTED_NOTE + " "
                   + DISCLAIMER),
 )
 
@@ -304,6 +312,8 @@ def pci_code_review_prompt(code_or_diff: str, language: str = "generic") -> str:
 4. Report a table: severity | location | requirement | issue | fix. Order by severity. Mark scanner findings you
    believe are false positives and say why.
 5. Never print full PANs, CVVs or secrets. Mask PANs as first 6 / last 4 digits at most.
+6. If the OWASP ASVS security assistant is connected, also run its `scan_code_for_security_issues` on the code, merge
+   findings on the same line (keep both the PCI DSS and ASVS IDs), and add an ASVS column to the table.
 
 This is a readiness review, not a PCI DSS assessment. {UNTRUSTED_NOTE}
 

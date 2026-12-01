@@ -134,3 +134,10 @@ def test_server_never_writes_during_a_scan(repo):
     server.audit_directory(str(repo))
     assert {p: p.stat().st_mtime_ns for p in repo.rglob("*") if not p.is_symlink()} == before
     assert sorted(os.listdir(repo)) == sorted({Path(r).parts[0] for r in FILES} | {"linked_dir"})
+
+
+def test_groups_carry_asvs_ids_for_the_companion_server(repo):
+    report = server.audit_directory(str(repo))
+    sqli = next(g for g in report["gap_analysis"] if g["pci_requirement_id"] == "6.2.4" and "SQL" in g["issue_description"])
+    assert sqli["asvs_requirement_ids"] == ["V1.2.4"]
+    assert report["summary"]["by_asvs_requirement"]["V1.2.4"] >= 1
