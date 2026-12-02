@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/releases)
-[![License](https://img.shields.io/github/license/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](LICENSE)
+[![License](https://img.shields.io/github/license/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Status](https://img.shields.io/badge/status-experimental-yellow)
 
@@ -69,15 +69,15 @@ Always use the full package name with `uvx`: the short name `pci-dss-mcp` on PyP
 
 ### Connect a client
 
-Ready-made configs are in [`examples/`](examples/).
+Ready-made configs are in [`examples/`](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/tree/main/examples).
 
 | Client | Example | Where it goes |
 |---|---|---|
-| Claude Desktop | [`claude_desktop_config.json`](examples/claude_desktop_config.json) | Settings > Developer > Edit Config |
-| Cursor | [`cursor_mcp.json`](examples/cursor_mcp.json) | `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` |
-| VS Code | [`vscode_mcp.json`](examples/vscode_mcp.json) | `.vscode/mcp.json` (project), or **MCP: Open User Configuration** for every project |
+| Claude Desktop | [`claude_desktop_config.json`](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/examples/claude_desktop_config.json) | Settings > Developer > Edit Config |
+| Cursor | [`cursor_mcp.json`](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/examples/cursor_mcp.json) | `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` |
+| VS Code | [`vscode_mcp.json`](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/examples/vscode_mcp.json) | `.vscode/mcp.json` (project), or **MCP: Open User Configuration** for every project |
 | Claude Code | `claude mcp add pci-dss -- uvx mcp-server-pci-dss-compliance-assistant` | Run it in a terminal |
-| Any client, via Docker | [`docker_mcp.json`](examples/docker_mcp.json) | Your client's MCP config; see [Run with Docker](#run-with-docker) |
+| Any client, via Docker | [`docker_mcp.json`](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/examples/docker_mcp.json) | Your client's MCP config; see [Run with Docker](#run-with-docker) |
 
 ```json
 {
@@ -138,7 +138,7 @@ docker run -i --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --secu
   ghcr.io/itssaeedyari/mcp-server-pci-dss-compliance-assistant:latest
 ```
 
-Use your platform's data folder from step 2 (or `data/processed` in a clone), and pin a version tag such as `:1.1.0` instead of `:latest` if you prefer. Then ask for `audit_directory` on `/workspace`. The container runs as the non-root `appuser` and works with `--network none`: search loads the embedding model from the mounted folder. For an MCP client, use [`examples/docker_mcp.json`](examples/docker_mcp.json) and replace both placeholder paths. To build the image yourself from a clone: `docker build -t pci-dss-mcp .`
+Use your platform's data folder from step 2 (or `data/processed` in a clone), and pin a version tag such as `:1.1.0` instead of `:latest` if you prefer. Then ask for `audit_directory` on `/workspace`. The container runs as the non-root `appuser` and works with `--network none`: search loads the embedding model from the mounted folder. For an MCP client, use [`examples/docker_mcp.json`](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/examples/docker_mcp.json) and replace both placeholder paths. To build the image yourself from a clone: `docker build -t pci-dss-mcp .`
 
 ### Configuration
 
@@ -319,7 +319,7 @@ If the embeddings are missing or stale (the dataset changed), search falls back 
 
 ## Development
 
-Tests use a synthetic fixture ([tests/fixtures/mock_pci_sample.json](tests/fixtures/mock_pci_sample.json)) with paraphrased mock controls, so CI never needs the copyrighted PDF.
+Tests use a synthetic fixture ([tests/fixtures/mock_pci_sample.json](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/tests/fixtures/mock_pci_sample.json)) with paraphrased mock controls, so CI never needs the copyrighted PDF.
 
 ```bash
 uv run pytest                                                        # local dataset (or the fixture if none is built)
@@ -327,7 +327,7 @@ PCI_DSS_DATA_PATH=tests/fixtures/mock_pci_sample.json uv run pytest  # what CI r
 uv run ruff check .
 ```
 
-`tests/test_mcp_protocol.py` starts the real `pci-dss-mcp` process and drives it over stdio with the MCP client SDK. GitHub Actions runs ruff, pytest and the preflight check on Python 3.11 and 3.13 for every push and pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) before adding scanner rules.
+`tests/test_mcp_protocol.py` starts the real `pci-dss-mcp` process and drives it over stdio with the MCP client SDK. GitHub Actions runs ruff, pytest and the preflight check on Python 3.11 and 3.13 for every push and pull request. See [CONTRIBUTING.md](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/CONTRIBUTING.md) before adding scanner rules.
 
 To explore the server interactively with the [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
 
@@ -338,8 +338,8 @@ npx @modelcontextprotocol/inspector --cli uv run pci-dss-mcp --method tools/list
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the workflow (open an issue, agree on the approach, then send a pull request into `develop`), setup, the checks to run, how to add a scanner rule, and the one rule every change must follow, which is that no PCI SSC documents, text from them, real card data or secrets may enter the repository. Issues and pull requests use templates that ask you to confirm this.
+Contributions are welcome. Read [CONTRIBUTING.md](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/CONTRIBUTING.md) first: it covers the workflow (open an issue, agree on the approach, then send a pull request into `develop`), setup, the checks to run, how to add a scanner rule, and the one rule every change must follow, which is that no PCI SSC documents, text from them, real card data or secrets may enter the repository. Issues and pull requests use templates that ask you to confirm this.
 
 ## License
 
-The code in this repository is released under the [Apache License 2.0](LICENSE); see also [NOTICE](NOTICE). The license does not cover PCI SSC documents or any text extracted from them, which remain the property of PCI Security Standards Council, LLC.
+The code in this repository is released under the [Apache License 2.0](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/LICENSE); see also [NOTICE](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/NOTICE). The license does not cover PCI SSC documents or any text extracted from them, which remain the property of PCI Security Standards Council, LLC.
