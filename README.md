@@ -10,7 +10,7 @@
 
 An **independent, community-maintained open-source [MCP](https://modelcontextprotocol.io) server** that helps developers check code and configuration for PCI DSS v4.0.1 readiness, and query a PCI DSS knowledge base that **you build locally** from your own copy of the standard.
 
-![Quick tour: build the local dataset with uvx, connect an MCP client, then ask questions and audit code](docs/demo.gif)
+![Quick tour: build the local dataset with uvx, connect an MCP client, then ask questions and audit code](https://raw.githubusercontent.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/main/docs/demo.gif)
 
 > **⚠️ Disclaimer & Legal Notice**
 >
