@@ -7,6 +7,7 @@
 [![License](https://img.shields.io/github/license/itssaeedyari/mcp-server-pci-dss-compliance-assistant)](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Status](https://img.shields.io/badge/status-experimental-yellow)
+[![Glama MCP server](https://glama.ai/mcp/servers/itssaeedyari/mcp-server-pci-dss-compliance-assistant/badges/score.svg)](https://glama.ai/mcp/servers/itssaeedyari/mcp-server-pci-dss-compliance-assistant)
 
 An **independent, community-maintained open-source [MCP](https://modelcontextprotocol.io) server** that helps developers check code and configuration for PCI DSS v4.0.1 readiness, and query a PCI DSS knowledge base that **you build locally** from your own copy of the standard.
 
