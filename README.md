@@ -10,7 +10,7 @@
 
 An **independent, community-maintained open-source [MCP](https://modelcontextprotocol.io) server** that helps developers check code and configuration for PCI DSS v4.0.1 readiness, and query a PCI DSS knowledge base that **you build locally** from your own copy of the standard.
 
-![Quick tour: install, build the local dataset, connect an MCP client, then ask questions and audit code](docs/demo.gif)
+![Quick tour: build the local dataset with uvx, connect an MCP client, then ask questions and audit code](docs/demo.gif)
 
 > **⚠️ Disclaimer & Legal Notice**
 >
@@ -338,25 +338,6 @@ npx @modelcontextprotocol/inspector --cli uv run pci-dss-mcp --method tools/list
 ## Contributing
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the workflow (open an issue, agree on the approach, then send a pull request into `develop`), setup, the checks to run, how to add a scanner rule, and the one rule every change must follow, which is that no PCI SSC documents, text from them, real card data or secrets may enter the repository. Issues and pull requests use templates that ask you to confirm this.
-
-<a id="roadmap"></a>
-
-## 🗺️ Future Roadmap
-
-- **v1.1 — Packaging & OWASP ASVS (released)**
-  - [x] Cross-map PCI DSS v4.0.1 controls to **OWASP ASVS** (findings carry ASVS IDs; the mapping lives in the companion [OWASP ASVS security assistant](https://github.com/itssaeedyari/mcp-server-asvs-security-assistant)).
-  - [x] Automated multi-arch Docker image publishing to `ghcr.io` on release tags, with PyPI and MCP Registry publishing.
-  - [x] Package the dataset builder as `pci-dss-mcp-build`, so the server runs with `uvx` without cloning the repository.
-- **v1.2 — CI/CD & AST Precision**
-  - [ ] Upgrade `code_scanner` with AST / `tree-sitter` analysis for Python, JS/TS, and Go to reduce false positives.
-  - [ ] Add **SARIF v2.1.0** output export to `audit_directory` for native GitHub Code Scanning integration.
-  - [ ] Optional: read requirement IDs from official SAQ PDFs you download into `data/raw/` (SAQ A, A-EP, D for Merchants, D for Service Providers) for exact SAQ checklists; fall back to the approximate mapping when they are missing.
-- **v1.3 — Cross-Framework Mappings & CDE Scoping**
-  - [ ] Cross-map PCI DSS v4.0.1 controls to **NIST 800-53** and **ISO 27001**.
-  - [ ] Add a CDE segmentation & scope analyzer for `docker-compose` and Terraform topologies.
-  - [ ] Add a *Customized Approach* Controls Matrix template generator.
-- **v1.4 — Remote Team Server**
-  - [ ] Support **Streamable HTTP** transport with optional API key / OAuth authentication for **self-hosted, internal-only team deployments** (requiring organizations to supply their own locally extracted PCI SSC dataset).
 
 ## License
 
