@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # Copyright 2026 Saeed Yari
 # SPDX-License-Identifier: Apache-2.0
-"""Render docs/demo.gif, the quick tour at the top of the README (install, build, connect, ask, audit).
+"""Render docs/demo.gif, the quick tour at the top of the README (build, connect, ask, audit).
 
 Usage, from the repository root:  uv run python scripts/make_demo_gif.py [out.gif] [frames_dir]
 Needs the locally built dataset and embeddings, Pillow (dev extra) and the DejaVu Sans Mono font.
 Rerun it whenever scanner output, tool counts or setup commands shown in the tour change.
 
-Tool results in scenes 4-5 come from real calls to the server at render time. Only IDs, severities, counts and
+Tool results in scenes 3-4 come from real calls to the server at render time. Only IDs, severities, counts and
 our own finding text are shown: no text from the PCI DSS standard. Pass frames_dir to also save the last frame
 of each scene as PNG for a visual check.
 """
@@ -20,6 +20,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from pci_dss_mcp import server
+from pci_dss_mcp.data_loader import get_dataset
 
 sys.path.insert(0, "tests")
 from test_repo_scanner import FILES  # synthetic sample project used by the tests
@@ -131,17 +132,17 @@ def clean(text: str) -> str:
     return re.sub(r"</?scanned_artifact>", "", text).strip()
 
 
-def finding_row(f: dict, evidence: bool = False) -> None:
-    width = 46 if evidence else 78  # rows with evidence leave 30 columns for the masked snippet
+def asvs_cell(f: dict) -> str:
+    ids = f.get("asvs_requirement_ids") or ["-"]
+    return ids[0] + (f"+{len(ids) - 1}" if len(ids) > 1 else "")
+
+
+def finding_row(f: dict) -> None:
+    width = 67
     desc = f["issue_description"]
     desc = desc if len(desc) <= width else desc[: width - 1] + "…"
-    parts = [seg("      " + f["severity"].ljust(9), SEV[f["severity"]], True),
-             seg(f["pci_requirement_id"].ljust(7), "cyan", True), seg(desc)]
-    if evidence and "evidence" in f:
-        parts[-1] = seg(desc.ljust(width))
-        ev = clean(f["evidence"])
-        parts.append(seg("  " + (ev if len(ev) <= 30 else ev[:29] + "…"), "dim"))
-    out(*parts, ms=130)
+    out(seg("      " + f["severity"].ljust(9), SEV[f["severity"]], True), seg(f["pci_requirement_id"].ljust(8), "cyan", True),
+        seg(asvs_cell(f).ljust(10), "purple", True), seg(desc), ms=130)
 
 
 # ------------------------------------------------------------------ live data (real tool calls)
@@ -171,50 +172,40 @@ with tempfile.TemporaryDirectory() as tmp:
     repo = server.audit_directory(str(shop))
 
 # ------------------------------------------------------------------ scenes
-scene("1/5", "Install")
-cmd("git clone https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant.git")
-cmd("cd mcp-server-pci-dss-compliance-assistant")
-cmd("uv sync --all-extras")
-out(seg("Installed 76 packages", "dim"), ms=500)
-cmd("uv run python scripts/preflight_check.py")
-for line in ("Python 3.13.15 (need >= 3.11)", "Directory structure", "data/raw/PCI-DSS-v4_0_1.pdf is ignored by git",
-             "data/processed/pci_dss_v4_0_1.json is ignored by git"):
-    out(seg("[PASS] ", "green", True), line, ms=90)
-out(seg("  ...", "dim"), ms=90)
-out(seg("[WARN] ", "yellow", True), "data/raw/PCI-DSS-v4_0_1.pdf not found", ms=90)
+N = len(get_dataset().records)
+DATA = "~/.local/share/pci-dss-mcp"
+scene("1/4", "Build your local dataset")
+out(seg("# You need uv and your own PCI-DSS-v4_0_1.pdf (free from the PCI SSC Document Library).", "dim"), ms=300)
+out(seg("# It is parsed on your machine, never uploaded, and never part of the package.", "dim"), ms=900)
+cmd('uvx --from "mcp-server-pci-dss-compliance-assistant[build]" \\')
+typed([seg("    ")], "pci-dss-mcp-build ~/Downloads/PCI-DSS-v4_0_1.pdf")
+out(seg("1/4 ", "blue", True), "Extracting controls from ~/Downloads/PCI-DSS-v4_0_1.pdf", ms=300)
+out("Extracted ", seg(f"{N} controls", "white", True), " from pages 42-337", ms=450)
+out(seg("2/4 ", "blue", True), "Enriching", ms=200)
+out(f"Wrote {N} controls -> {DATA}/pci_dss_v4_0_1.json", ms=350)
+out(seg("3/4 ", "blue", True), "Validating", ms=200)
+out(seg("[PASS] ", "green", True), f"pci_dss_v4_0_1.json: {N} records, 0 error(s)", ms=350)
+out(seg("4/4 ", "blue", True), "Building embeddings for semantic search", ms=300)
+out(f"Embedded {N} controls with sentence-transformers/all-MiniLM-L6-v2 (384 dims)", ms=350)
 out("")
-out(seg("9 checks: 0 failed, 1 warning(s).", "white", True))
-out(seg("Next step: download PCI DSS v4.0.1 from the PCI SSC Document Library", "dim"))
-hold(2200)
+out(seg("Dataset ready: ", "green", True), f"{DATA}/pci_dss_v4_0_1.json")
+hold(2400)
 
-scene("2/5", "Build your local dataset")
-out(seg("# Download the free PCI DSS v4.0.1 PDF from PCI SSC and save it as", "dim"), ms=300)
-out(seg("# data/raw/PCI-DSS-v4_0_1.pdf  (it stays on your machine, never in Git)", "dim"), ms=900)
-cmd("uv run python scripts/extract_pci.py")
-out("Extracted ", seg("249 controls", "white", True), " from pages 42-337", ms=450)
-cmd("uv run python scripts/enrich_pci.py")
-out("Wrote 249 controls -> data/processed/pci_dss_v4_0_1.json")
-out("Wrote report -> data/processed/extraction_report.md", ms=450)
-cmd("uv run python scripts/validate_dataset.py")
-out(seg("[PASS] ", "green", True), "data/processed/pci_dss_v4_0_1.json: 249 records, 0 error(s)", ms=450)
-cmd("uv run python scripts/build_embeddings.py   # optional: semantic search")
-out("Embedded 249 controls with sentence-transformers/all-MiniLM-L6-v2 (384 dims)")
-hold(2200)
-
-scene("3/5", "Start the server and connect your MCP client")
-cmd("uv run pci-dss-mcp")
-out(seg("pci-dss-mcp: loaded 249 controls; search: hybrid (BM25 + all-MiniLM-L6-v2)", "dim"), ms=300)
+scene("2/4", "Connect your MCP client")
+out(seg("# Claude Code:", "dim"), ms=300)
+cmd("claude mcp add pci-dss -- uvx mcp-server-pci-dss-compliance-assistant")
+out("")
+out(seg("# Claude Desktop, Cursor, VS Code: add it to the MCP config (ready-made files in examples/)", "dim"), ms=500)
+for line in ('{', '  "mcpServers": {', '    "pci-dss": {', '      "command": "uvx",',
+             '      "args": ["mcp-server-pci-dss-compliance-assistant"]', '    }', '  }', '}'):
+    out(seg(line, "cyan"), ms=70)
+out("")
+out(seg(f"pci-dss-mcp: loaded {N} controls; search: {search['search_mode']} (BM25 + all-MiniLM-L6-v2)", "dim"), ms=300)
 out(seg("✓ ", "green", True), seg("11 tools · 2 resources · 2 prompts", "white", True), "  over stdio, read-only, offline",
     ms=1100)
-out("")
-out(seg("# Add it to your client's MCP config (ready-made files in examples/):", "dim"), ms=500)
-for line in ('{', '  "mcpServers": {', '    "pci-dss": {', '      "command": "uv",',
-             '      "args": ["run", "--directory", "/path/to/mcp-server-pci-dss-compliance-assistant",',
-             '               "pci-dss-mcp"]', '    }', '  }', '}'):
-    out(seg(line, "cyan"), ms=70)
 hold(2600)
 
-scene("4/5", "Ask your assistant in plain language")
+scene("3/4", "Ask your assistant in plain language")
 you(QUESTION)
 tool("search_pci_controls", "", f"   search_mode: {search['search_mode']}")
 for r in search["results"][:2]:
@@ -234,14 +225,18 @@ tool("generate_saq_checklist", '("SAQ-A", 6)')
 out(seg("      " + "    ".join(f"[ ] {i}" for i in saq), "cyan", True))
 hold(2600)
 
-scene("5/5", "Ask it to audit code, config and whole projects")
+scene("4/4", "Ask it to audit code, config and whole projects")
 you("Audit this Dockerfile and app.py for PCI DSS issues")
+out(seg("      " + "severity".ljust(9) + "PCI DSS".ljust(8) + "ASVS".ljust(10) + "finding", "dim"), ms=200)
 tool("audit_infrastructure_config", "  dockerfile")
 for f in docker["findings"]:
     finding_row(f)
 tool("scan_code_snippet_for_pci", "  python")
 for f in code["findings"]:
-    finding_row(f, evidence=f["issue_description"].startswith("Unmasked PAN") or f["pci_requirement_id"] == "8.6.2")
+    finding_row(f)
+masked = [clean(f["evidence"]) for f in code["findings"]
+          if f["issue_description"].startswith("Unmasked PAN") or f["pci_requirement_id"] == "8.6.2"]
+out(seg("      masked in every result: ", "dim"), seg(" · ".join(masked), "fg"), ms=200)
 frame(1900)
 out("")
 you("Check ./my-shop for PCI DSS gaps")
@@ -250,7 +245,8 @@ sev = repo["summary"]["by_severity"]
 out(seg(f"      {repo['files']['scanned']} files scanned · {repo['summary']['total']} findings:  ", "fg"),
     seg(f"{sev['critical']} critical", "red", True), "  ", seg(f"{sev['high']} high", "orange", True), "  ",
     seg(f"{sev['medium']} medium", "yellow", True), "  ", seg(f"{sev['low']} low", "dim", True), ms=200)
-out(seg("      grouped by requirement, with file paths and line numbers", "dim"))
+out(seg(f"      grouped by {len(repo['summary']['by_requirement'])} PCI DSS and "
+        f"{len(repo['summary']['by_asvs_requirement'])} OWASP ASVS requirements, with files and lines", "dim"))
 hold(3200)
 
 # end card
@@ -261,6 +257,7 @@ rows = [("mcp-server-pci-dss-compliance-assistant", BIG, "white"),
         ("", FONT, "fg"),
         ("Read-only · offline · card numbers and secrets masked in every result", FONT, "fg"),
         ("Your copy of the standard stays on your machine", FONT, "fg"),
+        ("Pairs with the OWASP ASVS security assistant: one review, both IDs", FONT, "fg"),
         ("", FONT, "fg"),
         ("Independent community tool. Not affiliated with PCI SSC.", FONT, "dim"),
         ("A readiness aid, not a PCI DSS assessment.", FONT, "dim"),
