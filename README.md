@@ -138,7 +138,7 @@ docker run -i --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --secu
   ghcr.io/itssaeedyari/mcp-server-pci-dss-compliance-assistant:latest
 ```
 
-Use your platform's data folder from step 2 (or `data/processed` in a clone), and pin a version tag such as `:1.1.0` instead of `:latest` if you prefer. Then ask for `audit_directory` on `/workspace`. The container runs as the non-root `appuser` and works with `--network none`: search loads the embedding model from the mounted folder. For an MCP client, use [`examples/docker_mcp.json`](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/examples/docker_mcp.json) and replace both placeholder paths. To build the image yourself from a clone: `docker build -t pci-dss-mcp .`
+Use your platform's data folder from step 2 (or `data/processed` in a clone), and pin a version tag such as `:1.1.2` instead of `:latest` if you prefer. Then ask for `audit_directory` on `/workspace`. The container runs as the non-root `appuser` and works with `--network none`: search loads the embedding model from the mounted folder. For an MCP client, use [`examples/docker_mcp.json`](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/blob/main/examples/docker_mcp.json) and replace both placeholder paths. To build the image yourself from a clone: `docker build -t pci-dss-mcp .`
 
 ### Configuration
 
