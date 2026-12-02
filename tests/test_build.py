@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """pci-dss-mcp-build: argument handling, validation step, the per-user data folder, and isolation from the server."""
 
+import os
 import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
-from pci_dss_build import cli, validate
+from pci_dss_build import cli, embeddings, validate
 from pci_dss_mcp import data_loader
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,3 +49,19 @@ def test_server_finds_the_dataset_in_the_user_data_folder(tmp_path, monkeypatch)
 def test_user_data_dir_follows_xdg(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     assert data_loader.user_data_dir() == tmp_path / "pci-dss-mcp"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+def test_model_files_become_readable_by_other_users(tmp_path):
+    """The Docker image runs as another user, which must be able to read the model the builder downloaded."""
+    models = tmp_path / "models"
+    (models / "trees").mkdir(parents=True)
+    private = models / "trees" / "cache.json"
+    private.write_text("{}")
+    private.chmod(0o600)
+    (models / "trees").chmod(0o700)
+    (models / "link.json").symlink_to(private)
+    embeddings.make_readable(models)
+    assert private.stat().st_mode & 0o444 == 0o444
+    assert (models / "trees").stat().st_mode & 0o555 == 0o555
+
