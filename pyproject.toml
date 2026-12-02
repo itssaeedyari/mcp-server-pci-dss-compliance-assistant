@@ -1,10 +1,24 @@
 [project]
 name = "mcp-server-pci-dss-compliance-assistant"
-version = "1.0.1"
+version = "1.1.0"
 description = "Independent, community-maintained MCP server for checking code/configs and querying a locally built PCI DSS v4.0.1 knowledge base."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
+authors = [{ name = "Saeed Yari" }]
+keywords = ["mcp", "model-context-protocol", "pci-dss", "compliance", "security", "static-analysis", "owasp-asvs"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = [
     "mcp[cli]>=2.3,<3",  # 2.x API: mcp.server.mcpserver.MCPServer (formerly FastMCP)
     "pydantic>=2.0.0",
@@ -16,22 +30,34 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = [
+build = [  # pci-dss-mcp-build: parse your copy of the PDF (and optional workbook) into the dataset
     "jsonschema>=4.26.0",
     "openpyxl>=3.1.5",
     "pdfplumber",
-    "pillow>=13.0.0",
     "pymupdf",
+]
+dev = [
+    "mcp-server-pci-dss-compliance-assistant[build]",
+    "pillow>=13.0.0",
     "pytest",
     "ruff",
 ]
 
+[project.urls]
+Repository = "https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant"
+Issues = "https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/issues"
+Documentation = "https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/wiki"
+
 [project.scripts]
 pci-dss-mcp = "pci_dss_mcp.server:main"
+# Named after the package so `uvx mcp-server-pci-dss-compliance-assistant` works. Never document a bare
+# `uvx pci-dss-mcp`: that PyPI name belongs to an unrelated project.
+mcp-server-pci-dss-compliance-assistant = "pci_dss_mcp.server:main"
+pci-dss-mcp-build = "pci_dss_build.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pci_dss_mcp"]
+packages = ["src/pci_dss_mcp", "src/pci_dss_build"]

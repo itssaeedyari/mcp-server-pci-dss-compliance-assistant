@@ -41,6 +41,7 @@ WEAK_CRYPTO = [
     ("RC4", re.compile(r"(?i)(?<![a-z0-9])(rc4|arcfour|arc4)(?![a-z0-9])")),
     ("ECB mode", re.compile(r"(?i)(?<![a-z0-9])(mode_ecb|ecb)(?![a-z0-9])")),
 ]
+WEAK_CRYPTO_ASVS = {"MD5": "V11.4.1", "SHA-1": "V11.4.1", "ECB mode": "V11.3.1"}  # other ciphers: V11.3.2
 TRANSPORT_CONTEXT = re.compile(r"(?i)\b(ssl|tls|https|cipher_?suites?|ssl_?ciphers|set_ciphers)\b")
 
 SECRET_ASSIGN = re.compile(
@@ -102,7 +103,7 @@ def scan_pans(lines: list[str]) -> list[dict]:
                 out.append(finding("critical", "3.5.1", "Unmasked PAN found in code, data or a comment.",
                                    "Remove the PAN. Never hardcode or log full PANs; mask on display (first 6/last 4 at "
                                    "most) and store only tokens or strongly encrypted values.",
-                                   line=no, evidence=line, related=["3.4.1"]))
+                                   line=no, evidence=line, related=["3.4.1"], asvs=["V14.2.4"]))
     return out
 
 
@@ -119,27 +120,30 @@ def scan_secrets(lines: list[str]) -> tuple[list[dict], set[str]]:
             if value.lower() in DEFAULT_PASSWORDS:
                 out.append(finding("high", "2.2.2", "Default or well-known password hardcoded.",
                                    "Change default credentials and load secrets from a secrets manager or environment "
-                                   "at runtime.", line=no, evidence=evidence, related=["8.6.2"]))
+                                   "at runtime.", line=no, evidence=evidence, related=["8.6.2"],
+                                   asvs=["V13.2.3", "V6.3.2"]))
             elif KEY_NAME.search(name):
                 out.append(finding("critical", "3.6.1", "Cryptographic key hardcoded.",
                                    "Move keys to a KMS/HSM or secrets manager, rotate this key, and restrict access to "
-                                   "the fewest custodians.", line=no, evidence=evidence))
+                                   "the fewest custodians.", line=no, evidence=evidence, asvs=["V13.3.1"]))
             else:
                 out.append(finding("high", "8.6.2", "Hardcoded credential or secret.",
                                    "Load it from a secrets manager or environment variable, rotate the exposed value, "
-                                   "and remove it from version history.", line=no, evidence=evidence))
+                                   "and remove it from version history.", line=no, evidence=evidence,
+                                   asvs=["V13.3.1"]))
         for label, pattern, req in KNOWN_SECRETS:
             for m in pattern.finditer(line):
                 values.add(m.group(0))
                 out.append(finding("critical" if req == "3.6.1" else "high", req, f"{label} found in source.",
                                    "Revoke and rotate it, then load it from a secrets manager at runtime.",
-                                   line=no, evidence=line.replace(m.group(0), m.group(0)[:4] + "****")))
+                                   line=no, evidence=line.replace(m.group(0), m.group(0)[:4] + "****"),
+                                   asvs=["V13.3.1"]))
         for m in CONN_STRING.finditer(line):
             if not PLACEHOLDER.match(m.group("value")):
                 values.add(m.group("value"))
                 out.append(finding("high", "8.6.2", "Password embedded in a connection string.",
                                    "Supply credentials from a secrets manager or environment variable.",
-                                   line=no, evidence=line.replace(m.group("value"), "****")))
+                                   line=no, evidence=line.replace(m.group("value"), "****"), asvs=["V13.3.1"]))
     return out, values
 
 
@@ -160,25 +164,25 @@ def scan(code: str, language: str = "generic") -> dict:
         if TRACK_DATA.search(line):
             findings.append(finding("critical", "3.3.1", "Magnetic-stripe track data pattern found.",
                                     "Never store or log full track data after authorization; delete this data.",
-                                    line=no, evidence=TRACK_DATA.sub("[TRACK DATA]", line)))
+                                    line=no, evidence=TRACK_DATA.sub("[TRACK DATA]", line), asvs=["V14.2.4"]))
         if LOG_SINK.search(line) and not MASKED.search(line) and _named(line, PAN_SINGLE, PAN_PAIRS, PAN_UI_WORDS):
             findings.append(finding(
                 "high", "3.5.1", "Card number (PAN) variable appears to be written to a log or console unmasked.",
                 "Log a masked value (first 6 / last 4 at most) or a token instead, and purge existing logs that "
-                "contain full card numbers.", line=no, evidence=line, related=["3.4.1"]))
+                "contain full card numbers.", line=no, evidence=line, related=["3.4.1"], asvs=["V16.2.5"]))
         if _named(line, SAD_SINGLE, SAD_PAIRS):
             redacted = re.sub(r"([\"'])[^\"']*\1", r"\1****\1", line)
             if SINK.search(line):
                 findings.append(finding(
                     "critical", "3.3.1", "Sensitive authentication data (CVV/PIN/track) appears to be logged or stored.",
                     "Never log or persist CVV/PIN/track data after authorization. Remove it from logs, databases, caches "
-                    "and files.", line=no, evidence=redacted))
+                    "and files.", line=no, evidence=redacted, asvs=["V16.2.5", "V14.2.4"]))
             else:
                 findings.append(finding(
                     "medium", "3.3.2", "Code handles sensitive authentication data (CVV/PIN/track).",
                     "Keep SAD in memory only, never write it to logs or storage, and discard it once authorization "
                     "completes. If it must be stored before authorization, encrypt it with strong cryptography.",
-                    line=no, evidence=redacted, related=["3.3.1"]))
+                    line=no, evidence=redacted, related=["3.3.1"], asvs=["V14.2.4"]))
         for algo, pattern in WEAK_CRYPTO:
             if pattern.search(line):
                 transport = bool(TRANSPORT_CONTEXT.search(line))
@@ -189,10 +193,12 @@ def scan(code: str, language: str = "generic") -> dict:
                     "cryptographic hash (HMAC-SHA-256 with a managed key) or tokenization, never a plain hash. MD5 "
                     "and SHA-1 are only acceptable for non-security checksums.",
                     line=no, evidence=line,
-                    related=["3.5.1.1"] if algo in ("MD5", "SHA-1") and not transport else None))
+                    related=["3.5.1.1"] if algo in ("MD5", "SHA-1") and not transport else None,
+                    asvs=["V12.1.2"] if transport else [WEAK_CRYPTO_ASVS.get(algo, "V11.3.2")]))
         if SQL_STATEMENT.search(line) and any(p.search(line) for p in SQL_BUILT_FROM_STRINGS):
             findings.append(finding("high", "6.2.4", "SQL statement built with string concatenation or formatting "
                                     "(SQL injection risk).",
                                     SQL_FIX.get(lang, "Use parameterized queries or prepared statements; never build "
-                                                "SQL from user input."), line=no, evidence=line))
+                                                "SQL from user input."), line=no, evidence=line,
+                                    asvs=["V1.2.4"]))
     return build_report("code", redact_secrets(findings, secret_values), language=lang, lines_scanned=len(lines))

@@ -27,7 +27,7 @@ REQUIRED_PATHS = [
 # Copyrighted or derived files: must never be committed.
 MUST_IGNORE = [PDF, "data/raw/Prioritized-Approach-Tool-For-PCI-DSS-v4_0_1.xlsx", "data/processed/pci_dss_v4_0_1.json"]
 # Repo files inside the ignored folders: must stay committable.
-MUST_NOT_IGNORE = ["data/raw/README.md", "data/processed/.gitkeep", "data/processed/schema.json"]
+MUST_NOT_IGNORE = ["data/raw/README.md", "data/processed/.gitkeep"]
 
 
 def git_ignored(path):

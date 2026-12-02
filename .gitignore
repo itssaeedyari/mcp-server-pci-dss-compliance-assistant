@@ -15,7 +15,6 @@ data/raw/*
 # Text extracted from the standard and other generated data: never commit
 data/processed/*
 !data/processed/.gitkeep
-!data/processed/schema.json
 
 # Local embedding caches
 *.npy

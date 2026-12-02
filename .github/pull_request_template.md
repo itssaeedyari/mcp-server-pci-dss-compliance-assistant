@@ -1,11 +1,14 @@
 ## What does this change?
 
-<!-- One or two sentences. Link the issue it fixes, if any. -->
+<!-- One or two sentences. -->
+
+Closes #<!-- issue number -->
 
 ## Checklist
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for details.
 
+- [ ] The approach was agreed in the linked issue, and this pull request targets `develop` (only maintainer releases and hotfixes target `main`)
 - [ ] No PCI SSC files or text taken from them, and no real card numbers or secrets, anywhere in this pull request
 - [ ] New scanner rules use fixed `issue_description` / `remediation_step` text; values from the input go only in `evidence` or `location`
 - [ ] Tests cover both a case that triggers the change and one that must not

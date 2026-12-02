@@ -10,13 +10,17 @@ NOTE = ("Heuristic static checks to support PCI DSS readiness. Findings need hum
 
 
 def finding(severity: str, requirement_id: str, description: str, remediation: str, *, line: int | None = None,
-            evidence: str | None = None, location: str | None = None, related: list[str] | None = None) -> dict:
+            evidence: str | None = None, location: str | None = None, related: list[str] | None = None,
+            asvs: list[str] | None = None) -> dict:
     """description and remediation are fixed templates; anything taken from the input goes in evidence/location,
-    which are wrapped as untrusted data."""
+    which are wrapped as untrusted data. asvs: the OWASP ASVS 5.0.0 requirements for the same issue, which the
+    companion ASVS security assistant can look up."""
     f = {"severity": severity, "pci_requirement_id": requirement_id, "issue_description": description,
          "remediation_step": remediation}
     if related:
         f["related_requirement_ids"] = related
+    if asvs:
+        f["asvs_requirement_ids"] = asvs
     if line is not None:
         f["line"] = line
     if location:
