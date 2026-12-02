@@ -158,6 +158,7 @@ Use your platform's data folder from step 2 (or `data/processed` in a clone), an
 | The client says the server failed to start | Use the full path to `uvx` (or `uv`) as `command`. From source, check the folder path in `args`. |
 | Preflight fails the `git check-ignore` checks | From source, clone with git: a ZIP download has no git metadata. |
 | Docker: `PCI_DSS_DATA_PATH is set to '/app/data/processed/...', but that file does not exist` | Mount your `data/processed` folder: `-v /path/to/data/processed:/app/data/processed:ro`. |
+| Docker logs `Ignoring corrupted tree cache file ... Permission denied` | Harmless, but the dataset folder was built with v1.1.0, which left one model cache file unreadable for the container's user. Run `chmod -R a+rX` on the folder, or rerun `pci-dss-mcp-build` (v1.1.1 or later). |
 | `audit_directory`: `directory_path does not exist or cannot be resolved` | Check the path. In Docker, pass the container path (`/workspace`), not the folder's path on your machine. |
 | `audit_directory`: `Refusing to scan ...: it is a system or home root` | Point it at a project folder. Exact system paths (`/etc`, `/var`, ...), the filesystem root and your home folder itself are refused; subfolders such as `/var/www` are fine. |
 | `audit_directory` reports `"truncated": true` | Raise `max_files` (up to 1,000) or audit subfolders separately. |

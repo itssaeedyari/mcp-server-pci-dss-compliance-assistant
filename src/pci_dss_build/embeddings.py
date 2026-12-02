@@ -25,6 +25,15 @@ from pci_dss_mcp.search_engine import (
 )
 
 
+def make_readable(folder: Path) -> None:
+    """Give everyone read access to the model, e.g. the Docker image's non-root user: the Hugging Face download
+    writes some cache files readable by their owner only."""
+    for path in [folder, *folder.rglob("*")]:
+        if path.is_symlink():  # chmod would follow it; its target is inside folder and handled there
+            continue
+        path.chmod(path.stat().st_mode | (0o555 if path.is_dir() else 0o444))
+
+
 def main(dataset: Path | None = None) -> int:
     """dataset: the dataset file; by default the one the server would load (PCI_DSS_DATA_PATH, then the usual
     locations)."""
@@ -45,6 +54,7 @@ def main(dataset: Path | None = None) -> int:
         "model": MODEL_NAME, "text_version": TEXT_VERSION, "fingerprint": fingerprint(ds.records),
         "count": len(ds.records), "dim": int(vectors.shape[1]), "created": datetime.now(UTC).isoformat(),
     }, indent=2))
+    make_readable(model_dir)
     print(f"Embedded {len(ds.records)} controls with {MODEL_NAME} in {time.perf_counter() - start:.1f}s "
           f"-> {emb_path} ({vectors.shape[1]} dims)")
     return 0
