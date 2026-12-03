@@ -4,6 +4,8 @@ Notable changes to this project, newest first. Each released version links to it
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-03
+
 The dataset now covers every requirement in PCI DSS v4.0.1: Requirements 1-12 and Appendix A1-A3, 280 controls instead of 249. Tool results now separate the tool's own estimates from the standard's text. Every build now runs the same pinned PDF parsers and writes no dataset if the result does not match the PDF.
 
 ### Added
@@ -103,7 +105,8 @@ First public release:
 - A local pipeline that builds the dataset of the 249 Requirement 1-12 controls from your own copy of the standard.
 - A Docker image.
 
-[Unreleased]: https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/compare/v1.1.2...develop
+[Unreleased]: https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/compare/v1.2.0...develop
+[1.2.0]: https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/releases/tag/v1.2.0
 [1.1.2]: https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/releases/tag/v1.1.2
 [1.1.1]: https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/releases/tag/v1.1.1
 [1.1.0]: https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/releases/tag/v1.1.0
