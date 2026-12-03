@@ -18,7 +18,13 @@ DEFAULT_RELATIVE = Path("data/processed") / DATASET_FILE
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_FIELDS = ("id", "requirement_number", "section_title", "defined_approach_requirement",
                    "testing_procedures", "frequency", "effective_date_status")
-ID_IN_TEXT = re.compile(r"(?<![\d.])\d{1,2}(?:\.\d{1,2}){0,3}(?![\d])")
+# Any depth (9.5.1.2.1 has five levels) and Appendix A IDs (A1.1.1); a shorter match would answer the wrong control.
+ID_IN_TEXT = re.compile(r"(?<![\d.])(?:A\d|\d{1,2})(?:\.\d{1,2})*(?!\d)", re.IGNORECASE)
+# Rule-based estimates made by the build (enrich.py), not text from the standard: tools return them under "derived".
+DERIVED_FIELDS = ("frequency", "evidence_types", "applicable_components", "data_elements_in_scope",
+                  "automation_potential", "keywords", "saq_applicability")
+DERIVED_NOTE = ("Estimated by this tool from keywords in the requirement text; not part of the PCI DSS standard. "
+                "Do not present these values as PCI DSS requirements.")
 FREQUENCIES = {
     "continuous": "Continuous", "uponchange": "Upon change", "onchange": "Upon change", "quarterly": "Quarterly",
     "semiannually": "Semi-annually", "semiannual": "Semi-annually", "biannually": "Semi-annually",
@@ -49,16 +55,16 @@ class DatasetError(RuntimeError):
     """The dataset is missing or unreadable."""
 
 
-def id_key(control_id: str) -> tuple[int, ...]:
-    return tuple(int(p) for p in control_id.split("."))
+def id_key(control_id: str) -> tuple[str, ...]:
+    return tuple(p.zfill(3) for p in control_id.split("."))  # numeric order, with A1.x after 12.x
 
 
 def normalize_id(text: str) -> str:
-    """'Req. 6.4.3' -> '6.4.3'; '6.4.3.a' (a testing procedure) -> '6.4.3'."""
+    """'Req. 6.4.3' -> '6.4.3'; '6.4.3.a' (a testing procedure) -> '6.4.3'; 'a1.1.1' -> 'A1.1.1'."""
     m = ID_IN_TEXT.search(text or "")
     if not m:
-        raise ValueError(f"'{text}' is not a PCI DSS requirement ID (expected e.g. '6.4.3', '6.4' or '6').")
-    return m.group(0)
+        raise ValueError(f"'{text}' is not a PCI DSS requirement ID (expected e.g. '6.4.3', '6.4', '6' or 'A1.1.1').")
+    return m.group(0).upper()
 
 
 def normalize_frequency(text: str) -> str:
@@ -90,7 +96,14 @@ class Dataset:
     def summary(self, r: dict) -> dict:
         return {"id": r["id"], "section_title": r["section_title"],
                 "requirement": first_sentence(r["defined_approach_requirement"]),
-                "frequency": r["frequency"], "effective_date_status": r["effective_date_status"]}
+                "effective_date_status": r["effective_date_status"], "derived": {"frequency": r["frequency"]}}
+
+    @staticmethod
+    def public(r: dict) -> dict:
+        """A full record as tools return it: the standard's text, with this tool's estimates under "derived"."""
+        out = {k: v for k, v in r.items() if k not in DERIVED_FIELDS}
+        out["derived"] = {"note": DERIVED_NOTE, **{k: r[k] for k in DERIVED_FIELDS if k in r}}
+        return out
 
     def search(self, query: str, *, requirement_number: int | None = None, component: str | None = None,
                frequency: str | None = None, effective_status: str | None = None,

@@ -22,7 +22,7 @@ An **independent, community-maintained open-source [MCP](https://modelcontextpro
 
 ## What it does
 
-- **Look up the standard:** fetch any of the 249 Requirement 1-12 controls, search them in plain language, group testing procedures for audit prep, list periodic tasks and the controls that became mandatory on 31 March 2025, and build SAQ checklists.
+- **Look up the standard:** fetch any of the 280 controls in Requirements 1-12 and Appendix A1-A3, search them in plain language, group testing procedures for audit prep, list periodic tasks and the controls that became mandatory on 31 March 2025, and build SAQ checklists. Frequencies, evidence types, components and the SAQ mapping are the tool's rule-based estimates, so they come back under `derived`, apart from the standard's text.
 - **Check your code and config:** flag PANs, card-number variables written to logs, CVV/PIN/track data handling, weak crypto, hardcoded secrets and SQL built from strings in source code; root/privileged containers, exposed ports, weak TLS, public or unencrypted storage and disabled audit logging in Dockerfile, docker-compose, Kubernetes, nginx and Terraform (AWS resources); and missing SRI or weak CSP on payment pages (6.4.3 / 11.6.1).
 - **Audit a whole project:** `audit_directory` walks a local folder read-only, sends each file to the right scanner and returns one gap analysis grouped by severity and PCI DSS requirement.
 - **Cover application security too:** findings carry the matching OWASP ASVS 5.0.0 requirement IDs, and with the companion [OWASP ASVS security assistant](https://github.com/itssaeedyari/mcp-server-asvs-security-assistant) connected the two servers work as one; see [Working with the OWASP ASVS security assistant](#working-with-the-owasp-asvs-security-assistant).
@@ -38,7 +38,7 @@ You need [uv](https://docs.astral.sh/uv/) (it installs Python 3.11+ for you if n
    uvx --from "mcp-server-pci-dss-compliance-assistant[build]" pci-dss-mcp-build ~/Downloads/PCI-DSS-v4_0_1.pdf
    ```
 
-   It parses the PDF on your machine and writes the dataset to your user data folder, where the server looks for it. Nothing is uploaded. Rerun it whenever you replace the PDF. For the folder locations and the build options, see [Installation](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/wiki/Installation).
+   It parses the PDF on your machine and writes the dataset to your user data folder, where the server looks for it. Nothing is uploaded. No AI model reads the PDF: a fixed parser with pinned library versions does, so the result does not depend on your assistant or model. The build checks every text field against the PDF and writes no dataset if they differ. Rerun it whenever you replace the PDF. For the folder locations and the build options, see [Installation](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/wiki/Installation).
 3. **Add the server to your client** (below). The client starts it with `uvx mcp-server-pci-dss-compliance-assistant`.
 
 Always use the full package name with `uvx`: the short name `pci-dss-mcp` on PyPI belongs to an unrelated project.
@@ -76,13 +76,13 @@ Docker, installing from source and configuration are covered in [Installation](h
 
 | Tool | Returns |
 |---|---|
-| `get_requirement_details` | Full record for a control (`"6.4.3"`), or a summary list of the controls under a section (`"6.4"`) or requirement (`"6"`) |
+| `get_requirement_details` | Full record for a control (`"6.4.3"`, `"A1.1.1"`), or a summary list of the controls under a section (`"6.4"`), requirement (`"6"`) or appendix (`"A1"`) |
 | `search_pci_controls` | Ranked controls for a plain-language query, with optional filters by requirement, component, frequency and effective date |
-| `get_testing_and_evidence_guide` | Testing procedures grouped by Examine / Interview / Observe / Test, evidence types, frequency |
+| `get_testing_and_evidence_guide` | Testing procedures grouped by Examine / Interview / Observe / Test, plus estimated evidence types and frequency |
 | `generate_saq_checklist` | Markdown checklist for `SAQ-A`, `SAQ-A-EP` or `SAQ-D` (the SAQ mapping is approximate) |
 | `get_related_controls` | The control, the controls it references, and the controls that reference it |
 | `list_periodic_tasks` | Controls with a given schedule: continuous, upon change, quarterly, semi-annually or annually |
-| `get_post_march_2025_requirements` | Controls that were best practice until 31 March 2025 (46 in Requirements 1-12) |
+| `get_post_march_2025_requirements` | Controls that were best practice until 31 March 2025 (51: 47 in Requirements 1-12, 4 in Appendix A) |
 | `scan_code_snippet_for_pci` | Findings for PANs, card numbers written to logs, SAD, weak crypto, hardcoded secrets, SQL built from strings |
 | `audit_infrastructure_config` | Misconfiguration findings for a Dockerfile, docker-compose, Kubernetes, nginx or Terraform (AWS resources) file |
 | `audit_payment_page_html` | SRI and CSP findings, a script inventory, and the effective `script-src` |

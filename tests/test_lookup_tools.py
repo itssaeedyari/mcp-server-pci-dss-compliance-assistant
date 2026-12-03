@@ -30,9 +30,20 @@ def test_all_tools_registered_read_only():
 def test_requirement_details_for_control_and_section():
     rec = server.get_requirement_details("Req. 6.4.3")
     assert rec["id"] == "6.4.3" and rec["testing_procedures"]
+    # estimates are kept apart from the standard's text, with a note saying so
+    assert "frequency" not in rec and rec["derived"]["frequency"] and "not part of" in rec["derived"]["note"]
     section = server.get_requirement_details("6.4")
     assert section["type"] == "section" and "6.4.3" in [c["id"] for c in section["controls"]]
     assert server.get_requirement_details("6")["type"] == "requirement"
+
+
+def test_ids_of_any_depth_are_kept_whole():
+    # 9.5.1.2.1 has five levels; cutting it to 9.5.1.2 would answer with the wrong requirement
+    assert data_loader.normalize_id("Req 9.5.1.2.1.a") == "9.5.1.2.1"
+    assert data_loader.normalize_id("see 6.4.3.") == "6.4.3"
+    assert data_loader.normalize_id("a1.1.1.a") == "A1.1.1"  # not 1.1.1
+    ids = ["A1.1.1", "12.10.1", "9.5.1.2.1", "1.2.10", "1.2.9", "A2.1.1"]
+    assert sorted(ids, key=data_loader.id_key) == ["1.2.9", "1.2.10", "9.5.1.2.1", "12.10.1", "A1.1.1", "A2.1.1"]
 
 
 def test_unknown_requirement_is_a_clear_error():
@@ -56,12 +67,12 @@ def test_testing_and_evidence_guide_groups_by_verb():
     guide = server.get_testing_and_evidence_guide("6.4.3")
     assert set(guide["procedures_by_verb"]) <= {"Examine", "Interview", "Observe", "Test"}
     assert sum(len(v) for v in guide["procedures_by_verb"].values()) == guide["procedure_count"] > 0
-    assert guide["evidence_types"] and guide["frequency"]
+    assert guide["derived"]["evidence_types"] and guide["derived"]["frequency"] and "frequency" not in guide
 
 
 def test_saq_checklist_markdown():
     md = server.generate_saq_checklist("saq a-ep")
-    assert md.startswith("# SAQ-A-EP checklist") and "- [ ] **6.4.3**" in md and "Approximate mapping" in md
+    assert md.startswith("# SAQ-A-EP checklist") and "- [ ] **6.4.3**" in md and "rule-based estimates" in md
     with pytest.raises(ToolError, match="Supported: SAQ-A, SAQ-A-EP, SAQ-D"):
         server.generate_saq_checklist("SAQ-B")
 
@@ -74,7 +85,8 @@ def test_related_controls_shape():
 
 def test_periodic_tasks_normalizes_frequency():
     tasks = server.list_periodic_tasks("continuous")
-    assert tasks["frequency"] == "Continuous" and all(t["frequency"] == "Continuous" for t in tasks["tasks"])
+    assert tasks["frequency"] == "Continuous" and "Estimated" in tasks["note"]
+    assert all(t["derived"]["frequency"] == "Continuous" for t in tasks["tasks"])
 
 
 def test_post_march_2025_requirements():
@@ -84,8 +96,16 @@ def test_post_march_2025_requirements():
 
 @full_only
 def test_full_dataset_counts_and_schedules():
-    assert len(DS.records) == 249
-    assert server.get_post_march_2025_requirements()["count"] == 46
+    assert len(DS.records) == 280
+    assert server.get_requirement_details("9.5.1.2.1")["parent_id"] == "9.5.1.2"
+    appendix = server.get_requirement_details("A1")
+    assert appendix["type"] == "appendix" and appendix["control_count"] == 7
+    assert server.get_requirement_details("A2.1.1")["requirement_number"] is None
+    desv = server.get_requirement_details("A3.2.5.1")
+    assert desv["parent_id"] == "A3.2.5" and desv["derived"]["saq_applicability"] == []  # DESV is in no SAQ
+    assert "A3.1.1" not in server.generate_saq_checklist("SAQ-D")
+    assert server.search_pci_controls("A1.1.1")["results"][0]["id"] == "A1.1.1"
+    assert server.get_post_march_2025_requirements()["count"] == 51
     assert "11.3.1" in [t["id"] for t in server.list_periodic_tasks("quarterly")["tasks"]]
     assert "1.2.7" in [t["id"] for t in server.list_periodic_tasks("semi-annual")["tasks"]]
     assert {"11.4.2", "11.4.3"} <= {t["id"] for t in server.list_periodic_tasks("annually")["tasks"]}
@@ -95,8 +115,9 @@ def test_full_dataset_counts_and_schedules():
 def test_resources():
     overview = json.loads(next(iter(asyncio.run(server.mcp.read_resource("pci://requirements/overview")))).content)
     assert len(overview["requirements"]) == 12 and overview["total_controls"] == len(DS.records)
+    assert [a["appendix"] for a in overview["appendices"]] == ["A1", "A2", "A3"]
     rec = json.loads(next(iter(asyncio.run(server.mcp.read_resource("pci://requirement/6.4.3")))).content)
-    assert rec["id"] == "6.4.3"
+    assert rec["id"] == "6.4.3" and "derived" in rec
 
 
 def test_prompts_reference_tools():

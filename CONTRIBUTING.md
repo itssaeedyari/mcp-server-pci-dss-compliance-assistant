@@ -129,8 +129,9 @@ Before the release:
 
 - [ ] Everything for the release is merged into `develop`, and CI is green.
 - [ ] If tools or scanner rules changed, the wiki's [Tools Reference](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/wiki/Tools-Reference) and [Scanner Rules](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/wiki/Scanner-Rules) pages are updated.
+- [ ] If the builder or the pinned `pdfplumber` / `pymupdf` versions changed, the dataset was rebuilt from the PDF and `uv run pytest` passes with the PDF in `data/raw/`. CI has no PDF, so it skips the test that builds from it.
 - [ ] If the README tour output changed, `docs/demo.gif` is re-rendered (see [Updating the demo GIF](#updating-the-demo-gif)).
-- [ ] A pull request into `develop` bumps the version in `pyproject.toml` and in both `version` fields of `server.json`, with `uv lock` run afterwards. `tests/test_release_metadata.py` fails if they disagree.
+- [ ] A pull request into `develop` bumps the version in `pyproject.toml` and in both `version` fields of `server.json`, with `uv lock` run afterwards. `tests/test_release_metadata.py` fails if they disagree. In the same pull request, [`CHANGELOG.md`](CHANGELOG.md) moves the Unreleased entries under a heading for the new version and date, and gets a link for it.
 - [ ] Optional dry run: **Actions → Release → Run workflow** publishes to TestPyPI only. Then try the package: `uvx --index https://test.pypi.org/simple/ --index-strategy unsafe-best-match mcp-server-pci-dss-compliance-assistant@X.Y.Z`.
 
 The release:

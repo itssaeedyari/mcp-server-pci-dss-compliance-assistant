@@ -17,13 +17,15 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
+from .extract import PRINCIPALS
+
 
 def rx(pattern):
     # Case-insensitive by default; wrap acronyms in (?-i:...) so "IDS" does not match "IDs".
     return re.compile(pattern, re.IGNORECASE)
 
 
-SP_ONLY = rx(r"^Additional (requirement|testing procedure) for (multi-tenant )?service providers?( assessments)?( only)?:\s*")
+SP_ONLY = rx(r"^Additional (requirement|testing procedure) for (multi-tenant )?service providers?( assessments)?( only)?\s*:\s*")
 
 FREQUENCY = [  # first match wins, shortest interval first
     ("Continuous", rx(r"\bcontinuous(ly)?\b|real[- ]time|\bdaily\b")),
@@ -159,6 +161,10 @@ DEFAULT_KEYWORDS = {  # padding so every control has at least 5 tags
     10: ["audit logging", "log review", "security monitoring", "time synchronization", "log retention"],
     11: ["vulnerability scanning", "penetration testing", "intrusion detection", "change detection", "wireless"],
     12: ["security policy", "risk analysis", "security awareness", "incident response", "third-party service providers"],
+    "A1": ["multi-tenant service providers", "third-party service providers", "logical separation", "audit logging",
+           "incident response"],
+    "A2": ["ssl", "early tls", "poi devices", "tls", "risk mitigation"],
+    "A3": ["designated entities", "compliance program", "pci dss scope", "data discovery", "security monitoring"],
 }
 
 # shortcut: SAQ mapping is approximate (no SAQ document is parsed); replace if an authoritative source is added.
@@ -170,7 +176,8 @@ SAQ_A_IDS = {
 }
 SAQ_A_EP_REQS = {1, 2, 4, 5, 6, 7, 8, 10, 11, 12}  # e-commerce web environment; most of Req 3 and 9 do not apply
 
-REF_ID = re.compile(r"(?<![\w.\-/])(\d{1,2}(?:\.\d{1,2}){1,3})(?!\.?\d)")
+# An ID after a hyphen counts only as the end of a range ("Requirements 3.7.1-3.7.8").
+REF_ID = re.compile(r"(?<![\w./])(?<![^\d]-)((?:A\d|\d{1,2})(?:\.\d{1,2})+)(?!\.?\d)")
 REF_NOT_A_REQUIREMENT = re.compile(
     r"(TLS|SSL|SSH|v|version|SP|800-|FIPS|ISO|IEEE|PA-DSS|PTS|P2PE|Appendix|Revision \d+,? Section)\s*$", re.IGNORECASE)
 
@@ -199,7 +206,7 @@ def keywords(c, req_text, procs_text):
         for text, weight in weighted:
             scores[tag] += weight * len(pattern.findall(text))
     tags = [t for t, s in sorted(scores.items(), key=lambda kv: -kv[1]) if s > 0][:10]
-    for t in DEFAULT_KEYWORDS[c["requirement_number"]]:
+    for t in DEFAULT_KEYWORDS[c["requirement_number"] or c["id"].split(".")[0]]:
         if len(tags) >= 5:
             break
         if t not in tags:
@@ -231,7 +238,8 @@ def enrich(c, known_ids):
         saq.append("SAQ-A")
     if not sp_only and (c["requirement_number"] in SAQ_A_EP_REQS or c["id"] in SAQ_A_IDS):
         saq.append("SAQ-A-EP")
-    saq.append("SAQ-D")
+    if not c["id"].startswith("A3"):  # DESV is reported in its own supplemental report, not in an SAQ
+        saq.append("SAQ-D")
 
     return {
         "id": c["id"],
@@ -274,13 +282,13 @@ def read_workbook(xlsx: Path):
         s = " ".join(str(cell or "").split())
         if m := re.match(r"^Requirement (\d{1,2}): (.+)$", s):
             titles[int(m.group(1))] = m.group(2)
-        elif m := re.match(r"^(\d{1,2}(?:[. ]\d{1,2}){2,3})\s", s):  # a space instead of a dot is a workbook typo
+        elif m := re.match(r"^((?:A\d|\d{1,2})(?:[. ]\d{1,2}){2}(?:\.\d{1,2})*)\s", s):  # "11.2 2": a typo
             rid = m.group(1).replace(" ", ".")
             if rid != m.group(1):
                 typos.append(f"'{m.group(1)}' read as {rid}")
             # The workbook appends the notes to the text; "refer to Applicability Notes" is part of the text.
             ids[rid] = re.split(r"(?<!refer to )Applicability Notes", s[m.end():])[0]
-        elif m := re.match(r"^(\d{1,2}\.\d{1,2}) (.+)$", s):
+        elif m := re.match(r"^((?:A\d|\d{1,2})\.\d{1,2}) (.+)$", s):
             sections[m.group(1)] = m.group(2)
     return ids, sections, titles, typos
 
@@ -306,13 +314,18 @@ def main(extracted: Path, out: Path, report: Path, xlsx: Path | None = None) -> 
         records.append(rec)
         if is_sp:
             sp_only.add(c["id"])
-    out.write_text(json.dumps(records, indent=2, ensure_ascii=False))
+    v = src.get("verification")
+    verified = bool(v) and v["fields_verbatim"] == v["fields_checked"] and not v["skipped_text"] and not v["ids_missing"]
+    if verified:
+        out.write_text(json.dumps(records, indent=2, ensure_ascii=False))
 
     # Cross-check against the workbook
     xcheck = []
     if xlsx and xlsx.is_file():
         x_texts, x_sections, x_titles, typos = read_workbook(xlsx)
-        x_ids, pdf_ids = set(x_texts), {c["id"] for c in controls}
+        # the workbook has no Appendix A3 (DESV); those controls are checked against the PDF only (verify)
+        x_ids, pdf_ids = set(x_texts), {c["id"] for c in controls if not c["id"].startswith("A3")}
+        desv = sum(c["id"].startswith("A3") for c in controls)
         low = sorted((similarity(c["defined_approach_requirement"], x_texts[c["id"]]), c["id"])
                       for c in controls if c["id"] in x_texts)
         low = [f"{i} ({r:.0%})" for r, i in low if r < 0.9]
@@ -324,6 +337,7 @@ def main(extracted: Path, out: Path, report: Path, xlsx: Path | None = None) -> 
                       if norm(pdf_titles.get(k)) != norm(v)]
         xcheck = [
             f"- Control IDs: PDF {len(pdf_ids)}, workbook {len(x_ids)}, matched {len(pdf_ids & x_ids)}",
+            f"- Not compared: the {desv} Appendix A3 (DESV) controls, which the workbook does not cover",
             f"- In PDF only: {', '.join(sorted(pdf_ids - x_ids, key=idkey)) or 'none'}",
             f"- In workbook only: {', '.join(sorted(x_ids - pdf_ids, key=idkey)) or 'none'}",
             f"- Workbook ID typos normalized: {'; '.join(typos) or 'none'}",
@@ -338,16 +352,37 @@ def main(extracted: Path, out: Path, report: Path, xlsx: Path | None = None) -> 
         xcheck = [f"- Skipped: {xlsx.name + ' not found' if xlsx else 'no Prioritized Approach workbook given'}."]
 
     write_report(src, records, sp_only, xcheck, report)
-    print(f"Wrote {len(records)} controls -> {out}")
     print(f"Wrote report -> {report}")
+    if not verified:  # fail closed: text that does not match the PDF must not reach the server
+        sys.exit("The extracted text does not match the PDF, so no dataset was written"
+                 + (f" and the existing {out} is unchanged" if out.is_file() else "")
+                 + f". The differences are under Source fidelity and Parsing warnings in {report}.\n"
+                 "Check that the PDF is PCI DSS v4.0.1 from the PCI SSC Document Library. If it is, please open an "
+                 "issue with the control IDs listed there (no text from the standard): "
+                 "https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/issues")
+    print(f"Wrote {len(records)} controls -> {out}")
 
 
 def idkey(i):
-    return [int(p) for p in i.split(".")]
+    return [p.zfill(3) for p in i.split(".")]  # numeric order, with A1.x after 12.x
+
+
+def fidelity(v):
+    if not v:
+        return ["- Not checked: the extracted file predates the PDF verification. Run the extract step again."]
+    return [
+        (f"- Text fields found word for word in their PDF column: {v['fields_verbatim']} of {v['fields_checked']} "
+         "(requirement, customized approach objective, applicability notes, testing procedures, guidance)."),
+        (f"- Requirement and testing-procedure IDs printed in the PDF: {v['ids_printed']}, not extracted: "
+         f"{', '.join(v['ids_missing']) or 'none'}."),
+        (f"- Places where PDF table text is in no field (dropped): {v['skipped_text']}. "
+         f"Words matched: {v['words_matched']}."),
+        "- Any field, ID or dropped text that fails is listed under Parsing warnings.",
+    ]
 
 
 def write_report(src, records, sp_only, xcheck, report: Path):
-    by_req = {n: [r for r in records if r["requirement_number"] == n] for n in range(1, 13)}
+    by_req = {n: [r for r in records if r["id"].split(".")[0] == n] for n in PRINCIPALS}
     rows = [f"| {n} | {rs[0]['requirement_title'] if rs else '-'} | {len(rs)} | "
             f"{sum(r['effective_date_status'] == 'post_march_2025' for r in rs)} | "
             f"{sum(not r['is_customized_approach_allowed'] for r in rs)} | {sum(r['id'] in sp_only for r in rs)} |"
@@ -374,7 +409,8 @@ def write_report(src, records, sp_only, xcheck, report: Path):
         (f"| **Total** | | **{len(records)}** | **{len(post)}** | "
          f"**{sum(not r['is_customized_approach_allowed'] for r in records)}** | **{len(sp_only)}** |"),
         "",
-        "Appendix A (A1-A3) is not included: the schema limits `requirement_number` to 1-12.",
+        ("Appendix A1-A3 controls have `requirement_number` null. A3 (Designated Entities Supplemental Validation) "
+         "applies only to entities that a payment brand or acquirer designates, and maps to no SAQ."),
         "",
         "## Cross-check against the Prioritized Approach workbook",
         "",
@@ -399,6 +435,10 @@ def write_report(src, records, sp_only, xcheck, report: Path):
         "",
         ("SAQ applicability is approximate: SAQ-D is set for every control, SAQ-A from the SAQ A requirement list, "
          "and SAQ-A-EP by requirement family. Verify against the SAQ documents."),
+        "",
+        "## Source fidelity",
+        "",
+        *fidelity(src.get("verification")),
         "",
         "## Parsing warnings",
         "",
