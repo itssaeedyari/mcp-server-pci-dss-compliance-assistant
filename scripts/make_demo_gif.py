@@ -12,6 +12,7 @@ our own finding text are shown: no text from the PCI DSS standard. Pass frames_d
 of each scene as PNG for a visual check.
 """
 
+import json
 import re
 import sys
 import tempfile
@@ -20,7 +21,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from pci_dss_mcp import server
-from pci_dss_mcp.data_loader import get_dataset
+from pci_dss_mcp.data_loader import PREFIX, get_dataset
 
 sys.path.insert(0, "tests")
 from test_repo_scanner import FILES  # synthetic sample project used by the tests
@@ -137,18 +138,23 @@ def asvs_cell(f: dict) -> str:
     return ids[0] + (f"+{len(ids) - 1}" if len(ids) > 1 else "")
 
 
+PCI_W, ASVS_W = 21, 22  # column widths for 'PCI-DSS-4.0.1:8.6.2' and 'ASVS-5.0.0:V13.3.1+1'
+
+
 def finding_row(f: dict) -> None:
-    width = 67
+    width = COLS - 6 - 9 - PCI_W - ASVS_W
     desc = f["issue_description"]
     desc = desc if len(desc) <= width else desc[: width - 1] + "…"
-    out(seg("      " + f["severity"].ljust(9), SEV[f["severity"]], True), seg(f["pci_requirement_id"].ljust(8), "cyan", True),
-        seg(asvs_cell(f).ljust(10), "purple", True), seg(desc), ms=130)
+    out(seg("      " + f["severity"].ljust(9), SEV[f["severity"]], True),
+        seg(f["pci_requirement_id"].ljust(PCI_W), "cyan", True), seg(asvs_cell(f).ljust(ASVS_W), "purple", True),
+        seg(desc), ms=130)
 
 
 # ------------------------------------------------------------------ live data (real tool calls)
 QUESTION = "How do I protect cardholder data from tampered JavaScript on our checkout page?"
-search = server.search_pci_controls(QUESTION, limit=3)
-assert [r["id"] for r in search["results"][:2]] == ["6.4.3", "11.6.1"], search
+matches = json.loads(server.search_pci_controls(QUESTION))["matches"]
+assert {m["id"] for m in matches[:2]} == {PREFIX + "6.4.3", PREFIX + "11.6.1"}, matches
+MODE = get_dataset().engine.status.split()[0]  # 'hybrid' or 'lexical'
 detail = server.get_requirement_details("6.4.3")
 guide = server.get_testing_and_evidence_guide("6.4.3")
 quarterly = server.list_periodic_tasks("Quarterly")
@@ -161,15 +167,16 @@ def charge(card_number, cvv, user_id):
     test_card = "4539148803436467"
     token = hashlib.md5(card_number.encode()).hexdigest()
     cur.execute(f"SELECT * FROM orders WHERE user_id = {user_id}")'''
-docker = server.audit_infrastructure_config(DOCKERFILE, "dockerfile")
-code = server.scan_code_snippet_for_pci(CODE, "python")
+# detail=True: the tour shows severity, finding text and masked evidence; by default a scan returns line and IDs only
+docker = json.loads(server.audit_infrastructure_config(DOCKERFILE, "dockerfile", detail=True))
+code = json.loads(server.scan_code_snippet_for_pci(CODE, "python", detail=True))
 assert "4539148803436467" not in str(code) and "Sup3rS3cret!" not in str(code)
 with tempfile.TemporaryDirectory() as tmp:
     shop = Path(tmp) / "my-shop"
     for rel, text in FILES.items():
         (shop / rel).parent.mkdir(parents=True, exist_ok=True)
         (shop / rel).write_text(text)
-    repo = server.audit_directory(str(shop))
+    repo = json.loads(server.audit_directory(str(shop), detail=True))
 
 # ------------------------------------------------------------------ scenes
 N = len(get_dataset().records)
@@ -200,25 +207,27 @@ for line in ('{', '  "mcpServers": {', '    "pci-dss": {', '      "command": "uv
              '      "args": ["mcp-server-pci-dss-compliance-assistant"]', '    }', '  }', '}'):
     out(seg(line, "cyan"), ms=70)
 out("")
-out(seg(f"pci-dss-mcp: loaded {N} controls; search: {search['search_mode']} (BM25 + all-MiniLM-L6-v2)", "dim"), ms=300)
+out(seg(f"pci-dss-mcp: loaded {N} controls; search: {MODE} (BM25 + all-MiniLM-L6-v2)", "dim"), ms=300)
 out(seg("✓ ", "green", True), seg("11 tools · 2 resources · 2 prompts", "white", True), "  over stdio, read-only, offline",
     ms=1100)
 hold(2600)
 
 scene("3/4", "Ask your assistant in plain language")
 you(QUESTION)
-tool("search_pci_controls", "", f"   search_mode: {search['search_mode']}")
-for r in search["results"][:2]:
-    out(seg("      " + r["id"].ljust(9), "cyan", True), seg(f"score {r['score']:.4f}   ", "dim"),
-        seg(r["effective_date_status"], "yellow" if r["effective_date_status"] != "immediate" else "dim"), ms=140)
-tool("get_requirement_details", '("6.4.3")')
+tool("search_pci_controls", "", f"   {MODE} search: id, title, score")
+for m in matches[:2]:
+    out(seg("      " + m["id"].ljust(23), "cyan", True), seg(f"score {m['score']:.3f}", "dim"), ms=140)
+tool("get_requirement_details", f'("{PREFIX}6.4.3")')
 out(seg(f"      {len(detail['testing_procedures'])} testing procedures · {len(guide['derived']['evidence_types'])} evidence types · "
         f"estimated frequency {detail['derived']['frequency']} · guidance", "fg"), ms=200)
 out(seg("      (requirement text comes from your local copy of the standard)", "dim"), ms=1500)
 out("")
 you("Which PCI DSS tasks must we run every quarter?")
 tool("list_periodic_tasks", '("Quarterly")')
-out(seg("      " + " · ".join(t["id"] for t in quarterly["tasks"]), "cyan", True), ms=1300)
+tasks = [t["id"] for t in quarterly["tasks"]]
+for i in range(0, len(tasks), 4):  # four canonical IDs fill a line
+    out(seg("      " + " · ".join(tasks[i:i + 4]), "cyan", True), ms=200)
+frame(1100)
 out("")
 you("Generate an SAQ-A checklist for Requirement 6")
 tool("generate_saq_checklist", '("SAQ-A", 6)')
@@ -227,20 +236,20 @@ hold(2600)
 
 scene("4/4", "Ask it to audit code, config and whole projects")
 you("Audit this Dockerfile and app.py for PCI DSS issues")
-out(seg("      " + "severity".ljust(9) + "PCI DSS".ljust(8) + "ASVS".ljust(10) + "finding", "dim"), ms=200)
-tool("audit_infrastructure_config", "  dockerfile")
+out(seg("      " + "severity".ljust(9) + "PCI DSS".ljust(PCI_W) + "ASVS".ljust(ASVS_W) + "finding", "dim"), ms=200)
+tool("audit_infrastructure_config", "  dockerfile, detail=true")
 for f in docker["findings"]:
     finding_row(f)
-tool("scan_code_snippet_for_pci", "  python")
+tool("scan_code_snippet_for_pci", "  python, detail=true")
 for f in code["findings"]:
     finding_row(f)
 masked = [clean(f["evidence"]) for f in code["findings"]
-          if f["issue_description"].startswith("Unmasked PAN") or f["pci_requirement_id"] == "8.6.2"]
+          if f["issue_description"].startswith("Unmasked PAN") or f["pci_requirement_id"] == PREFIX + "8.6.2"]
 out(seg("      masked in every result: ", "dim"), seg(" · ".join(masked), "fg"), ms=200)
 frame(1900)
 out("")
 you("Check ./my-shop for PCI DSS gaps")
-tool("audit_directory", '("./my-shop")')
+tool("audit_directory", '("./my-shop", detail=true)')
 sev = repo["summary"]["by_severity"]
 out(seg(f"      {repo['files']['scanned']} files scanned · {repo['summary']['total']} findings:  ", "fg"),
     seg(f"{sev['critical']} critical", "red", True), "  ", seg(f"{sev['high']} high", "orange", True), "  ",

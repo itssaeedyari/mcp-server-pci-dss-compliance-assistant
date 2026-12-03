@@ -249,8 +249,7 @@ def _nginx(text: str) -> list[dict]:
         if re.search(r"\bautoindex\s+on\s*;", line):
             out.append(finding("medium", "2.2.6", "Directory listing (autoindex) is enabled.",
                                "Set 'autoindex off;'.", line=no, evidence=line, asvs=["V13.4.3"]))
-    if not re.search(r"\bserver_tokens\s+off\s*;", body) and not any(f["pci_requirement_id"] == "2.2.6"
-                                                                       and "server_tokens" in f["issue_description"]
+    if not re.search(r"\bserver_tokens\s+off\s*;", body) and not any("server_tokens" in f["issue_description"]
                                                                        for f in out):
         out.append(finding("low", "2.2.6", "server_tokens is not set to off (nginx shows its version by default).",
                            "Add 'server_tokens off;' in the http block.", asvs=["V13.4.6"]))
