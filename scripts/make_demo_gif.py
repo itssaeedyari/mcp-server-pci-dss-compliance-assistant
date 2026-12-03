@@ -180,7 +180,7 @@ out(seg("# It is parsed on your machine, never uploaded, and never part of the p
 cmd('uvx --from "mcp-server-pci-dss-compliance-assistant[build]" \\')
 typed([seg("    ")], "pci-dss-mcp-build ~/Downloads/PCI-DSS-v4_0_1.pdf")
 out(seg("1/4 ", "blue", True), "Extracting controls from ~/Downloads/PCI-DSS-v4_0_1.pdf", ms=300)
-out("Extracted ", seg(f"{N} controls", "white", True), " from pages 42-337", ms=450)
+out("Extracted ", seg(f"{N} controls", "white", True), " from pages 42-372", ms=450)
 out(seg("2/4 ", "blue", True), "Enriching", ms=200)
 out(f"Wrote {N} controls -> {DATA}/pci_dss_v4_0_1.json", ms=350)
 out(seg("3/4 ", "blue", True), "Validating", ms=200)
@@ -212,8 +212,8 @@ for r in search["results"][:2]:
     out(seg("      " + r["id"].ljust(9), "cyan", True), seg(f"score {r['score']:.4f}   ", "dim"),
         seg(r["effective_date_status"], "yellow" if r["effective_date_status"] != "immediate" else "dim"), ms=140)
 tool("get_requirement_details", '("6.4.3")')
-out(seg(f"      {len(detail['testing_procedures'])} testing procedures · {len(guide['evidence_types'])} evidence types · "
-        f"frequency {detail['frequency']} · guidance", "fg"), ms=200)
+out(seg(f"      {len(detail['testing_procedures'])} testing procedures · {len(guide['derived']['evidence_types'])} evidence types · "
+        f"estimated frequency {detail['derived']['frequency']} · guidance", "fg"), ms=200)
 out(seg("      (requirement text comes from your local copy of the standard)", "dim"), ms=1500)
 out("")
 you("Which PCI DSS tasks must we run every quarter?")
