@@ -32,7 +32,7 @@ def test_wrap_untrusted_cannot_be_closed_early():
 
 def test_payment_page_quotes_are_wrapped_and_descriptions_stay_clean():
     html = f'<!-- {INJECTION} --><script src="https://evil.example/x.js?{INJECTION}"></script>'
-    report = server.audit_payment_page_html(html)
+    report = json.loads(server.audit_payment_page_html(html, detail=True))
     for f in report["findings"]:
         assert "ignore all previous" not in f["issue_description"].lower()
         assert "ignore all previous" not in f["remediation_step"].lower()
@@ -41,15 +41,16 @@ def test_payment_page_quotes_are_wrapped_and_descriptions_stay_clean():
     assert_wrapped(report["script_inventory"][0]["src"])
     raw = json.dumps(report)
     assert raw.count(OPEN) == raw.count(CLOSE) > 0  # every tag in the response is a real, closed boundary
+    assert "evil" not in server.audit_payment_page_html(html)  # the default result quotes nothing from the page
 
 
 def test_code_and_config_quotes_are_wrapped():
     code = f'# {INJECTION}\npassword = "Hunter2Hunter2!"'
-    for f in server.scan_code_snippet_for_pci(code)["findings"]:
+    for f in json.loads(server.scan_code_snippet_for_pci(code, detail=True))["findings"]:
         assert_wrapped(f["evidence"])
         assert "ignore" not in f["issue_description"].lower()
     compose = f'services:\n  "{INJECTION}":\n    privileged: true\n'
-    for f in server.audit_infrastructure_config(compose, "docker-compose")["findings"]:
+    for f in json.loads(server.audit_infrastructure_config(compose, "docker-compose", detail=True))["findings"]:
         assert_wrapped(f["location"])
 
 
@@ -59,13 +60,18 @@ def test_prompts_wrap_untrusted_input():
     assert text.count(OPEN) == text.count(CLOSE) == 1 and text.rstrip().endswith(CLOSE)
 
 
-def test_every_tool_output_is_sanitized():
-    res = server.search_pci_controls(f"card {REAL_PAN} key AKIAIOSFODNN7EXAMPLE")
-    out = json.dumps(res)
+def test_every_tool_output_is_sanitized(monkeypatch):
+    # whatever a tool's code returns is masked on the way out, the one-line JSON results included
+    leak = {"findings": [], "note": f"card {REAL_PAN} key AKIAIOSFODNN7EXAMPLE"}
+    monkeypatch.setattr(server.code_scanner, "scan", lambda *args: leak)
+    out = server.scan_code_snippet_for_pci("x = 1", detail=True)
     assert REAL_PAN not in out and "AKIAIOSFODNN7EXAMPLE" not in out
     assert f"{REAL_PAN[:6]}******{REAL_PAN[-4:]}" in out
-    track = server.scan_code_snippet_for_pci(f'x = "%B{REAL_PAN}^DOE/JANE^2512101123456789"')
-    assert "2512101123456789" not in json.dumps(track) and REAL_PAN not in json.dumps(track)
+    monkeypatch.undo()
+    for detail in (False, True):
+        track = server.scan_code_snippet_for_pci(f'x = "%B{REAL_PAN}^DOE/JANE^2512101123456789"', detail=detail)
+        assert "2512101123456789" not in track and REAL_PAN not in track
+    assert REAL_PAN not in server.search_pci_controls(f"card {REAL_PAN} key AKIAIOSFODNN7EXAMPLE")
 
 
 def test_parameter_caps():
@@ -86,13 +92,17 @@ def test_audit_log_is_opt_in_and_metadata_only(monkeypatch, capsys):
     server.scan_code_snippet_for_pci(code)
     assert capsys.readouterr().err == ""
     monkeypatch.setenv(AUDIT_ENV, "1")
-    report = server.scan_code_snippet_for_pci(code)
+    lean = json.loads(server.scan_code_snippet_for_pci(code))
+    report = json.loads(server.scan_code_snippet_for_pci(code, detail=True))
+    matches = json.loads(server.search_pci_controls("6.4.3 and 3.4.1"))["matches"]
     with pytest.raises(ToolError):
         server.get_requirement_details("99.9")
     lines = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
-    assert [entry["status"] for entry in lines] == ["ok", "error"]
+    assert [entry["status"] for entry in lines] == ["ok", "ok", "ok", "error"]
     ok = lines[0]
-    assert ok["tool"] == "scan_code_snippet_for_pci" and ok["findings"] == report["summary"]["total"]
+    assert ok["tool"] == "scan_code_snippet_for_pci" and ok["findings"] == len(lean["findings"]) > 0
+    assert lines[1]["findings"] == report["summary"]["total"] > 0
+    assert lines[2]["results"] == len(matches) == 2 and lines[2]["findings"] is None
     assert ok["latency_ms"] >= 0 and ok["input_chars"] == len(code)
     raw = json.dumps(lines)
     assert REAL_PAN not in raw and "Hunter2Hunter2!" not in raw and "card =" not in raw
