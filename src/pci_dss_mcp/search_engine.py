@@ -1,6 +1,6 @@
 # Copyright 2026 Saeed Yari
 # SPDX-License-Identifier: Apache-2.0
-"""Hybrid search: BM25 (rank_bm25) plus local semantic embeddings (fastembed), fused with Reciprocal Rank Fusion.
+"""Hybrid search: BM25 (rank_bm25) plus local semantic embeddings (fastembed), combined into one score from 0 to 1.
 
 The server never downloads or writes anything here. scripts/build_embeddings.py downloads the model once and
 precomputes the control embeddings next to the dataset. If they are missing or stale, search is BM25 only.
@@ -18,8 +18,8 @@ from rank_bm25 import BM25Okapi
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 TEXT_VERSION = 1  # bump when doc_text() changes so cached embeddings are rebuilt
-RRF_K = 60
-SEMANTIC_TOP = 50  # only the closest controls take part in fusion, so weak matches do not add noise
+PREFIX = "PCI-DSS-4.0.1:"  # canonical ID prefix: records carry it in memory, the dataset file and its embeddings do not
+LEXICAL_WEIGHT, SEMANTIC_WEIGHT = 0.45, 0.55  # shares of the score: BM25 over its top score, cosine similarity
 TOKEN = re.compile(r"[a-z0-9]+(?:[.\-][a-z0-9]+)*")
 STOPWORDS = frozenset({"a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from", "how",
                        "i", "in", "is", "it", "my", "of", "on", "or", "should", "that", "the", "this", "to", "we",
@@ -38,6 +38,10 @@ ACRONYMS = {
 }
 EXPANSION_WEIGHT = 0.5
 ID_QUERY = re.compile(r"^(?:req(?:uirement)?\.?\s*)?((?:A\d|\d{1,2})(?:\.\d{1,2})*)$", re.IGNORECASE)
+
+
+def short_id(control_id: str) -> str:
+    return control_id.removeprefix(PREFIX)
 
 
 def tokens(text: str) -> list[str]:
@@ -59,14 +63,15 @@ def lexical_text(r: dict) -> str:
     # Titles and keywords repeated to weigh them like the Phase 2 field weights.
     saq = " ".join(s.lower() for s in r.get("saq_applicability", []))
     keywords = " ".join(r.get("keywords", []))
-    return " ".join([r["id"], r["section_title"], r["section_title"], r["defined_approach_requirement"], keywords,
-                     keywords, " ".join(r.get("applicable_components", [])), saq, r.get("guidance") or ""])
+    return " ".join([short_id(r["id"]), r["section_title"], r["section_title"], r["defined_approach_requirement"],
+                     keywords, keywords, " ".join(r.get("applicable_components", [])), saq, r.get("guidance") or ""])
 
 
 def fingerprint(records: list[dict]) -> str:
     h = hashlib.sha256(f"{MODEL_NAME}|{TEXT_VERSION}".encode())
     for r in records:
-        h.update(r["id"].encode() + b"\0" + doc_text(r).encode())
+        # the short ID, as in the dataset file: embeddings built by 1.x stay valid
+        h.update(short_id(r["id"]).encode() + b"\0" + doc_text(r).encode())
     return h.hexdigest()
 
 
@@ -86,7 +91,7 @@ def expand_query(query: str) -> tuple[str, str]:
 class SearchEngine:
     def __init__(self, records: list[dict], dataset_path: Path):
         self.records = records
-        self.ids = [r["id"] for r in records]
+        self.ids = [short_id(r["id"]) for r in records]
         self.bm25 = BM25Okapi([tokens(lexical_text(r)) or ["_"] for r in records])
         self._vectors, self._model, self._model_error = None, None, None
         emb_path, meta_path, self._model_dir = artifact_paths(dataset_path)
@@ -124,31 +129,33 @@ class SearchEngine:
         vec = np.asarray(next(iter(self._model.embed([query]))), dtype=np.float32)
         return vec / (np.linalg.norm(vec) or 1.0)
 
+    def warm(self) -> None:
+        """Load the embedding model now, at startup, so no query has to read it from disk."""
+        if self._vectors is not None:
+            self._embed_query("warm up")
+
     def rank(self, query: str) -> tuple[list[tuple[dict, float]], str]:
-        """All matching controls in fused order with their scores, plus the mode used ('hybrid' or 'lexical')."""
+        """Matching controls, best first, each with a score from 0 to 1, plus the mode used ('hybrid' or 'lexical').
+        The score is BM25 divided by its top score; with embeddings, 0.45 of that plus 0.55 of the cosine similarity."""
         query = (query or "").strip()
         if not query:
-            return [(r, 0.0) for r in self.records], "none"
-        fused = np.zeros(len(self.records))
+            return [], "none"
         q, extra = expand_query(query)
-        bm25 = self.bm25.get_scores(tokens(q))
+        scores = self.bm25.get_scores(tokens(q))
         if extra:
-            bm25 = bm25 + EXPANSION_WEIGHT * self.bm25.get_scores(tokens(extra))
-        lexical = [i for i in np.argsort(-bm25, kind="stable") if bm25[i] > 0]
-        for rank, i in enumerate(lexical):
-            fused[i] += 1 / (RRF_K + rank + 1)
+            scores = scores + EXPANSION_WEIGHT * self.bm25.get_scores(tokens(extra))
+        if scores.max() > 0:
+            scores = scores / scores.max()
         mode = "lexical"
         if self.semantic_ready and (qv := self._embed_query(f"{query} {extra}".strip())) is not None:
-            sims = self._vectors @ qv
-            for rank, i in enumerate(np.argsort(-sims, kind="stable")[:SEMANTIC_TOP]):
-                fused[i] += 1 / (RRF_K + rank + 1)
+            scores = LEXICAL_WEIGHT * scores + SEMANTIC_WEIGHT * (self._vectors @ qv)
             mode = "hybrid"
-        if m := ID_QUERY.match(query):  # an ID query puts that control (then its children) first
+        if m := ID_QUERY.match(query):  # a section or requirement ID puts the controls under it first
             qid = m.group(1).upper()
             for i, rid in enumerate(self.ids):
                 if rid == qid:
-                    fused[i] += 1.0
+                    scores[i] += 1.0
                 elif rid.startswith(qid + "."):
-                    fused[i] += 0.5
-        order = [i for i in np.argsort(-fused, kind="stable") if fused[i] > 0]
-        return [(self.records[i], float(fused[i])) for i in order], mode
+                    scores[i] += 0.5
+        order = [i for i in np.argsort(-scores, kind="stable") if scores[i] > 0]
+        return [(self.records[i], min(float(scores[i]), 1.0)) for i in order], mode

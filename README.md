@@ -76,8 +76,8 @@ Docker, installing from source and configuration are covered in [Installation](h
 
 | Tool | Returns |
 |---|---|
-| `get_requirement_details` | Full record for a control (`"6.4.3"`, `"A1.1.1"`), or a summary list of the controls under a section (`"6.4"`), requirement (`"6"`) or appendix (`"A1"`) |
-| `search_pci_controls` | Ranked controls for a plain-language query, with optional filters by requirement, component, frequency and effective date |
+| `get_requirement_details` | Full record for a control (`"6.4.3"`, `"A1.1.1"`, `"PCI-DSS-4.0.1:6.4.3"`), or a summary list of the controls under a section (`"6.4"`), requirement (`"6"`) or appendix (`"A1"`). With `brief=true`: only what the control requires and when it applies, at about a fifth of the size |
+| `search_pci_controls` | The best matches for a plain-language query or a requirement ID, each as `id`, `title` and `score`: 3 by default, at most 50, with `total` saying how many matched. Optional filters by requirement, component, frequency and effective date |
 | `get_testing_and_evidence_guide` | Testing procedures grouped by Examine / Interview / Observe / Test, plus estimated evidence types and frequency |
 | `generate_saq_checklist` | Markdown checklist for `SAQ-A`, `SAQ-A-EP` or `SAQ-D` (the SAQ mapping is approximate) |
 | `get_related_controls` | The control, the controls it references, and the controls that reference it |
@@ -86,17 +86,31 @@ Docker, installing from source and configuration are covered in [Installation](h
 | `scan_code_snippet_for_pci` | Findings for PANs, card numbers written to logs, SAD, weak crypto, hardcoded secrets, SQL built from strings |
 | `audit_infrastructure_config` | Misconfiguration findings for a Dockerfile, docker-compose, Kubernetes, nginx or Terraform (AWS resources) file |
 | `audit_payment_page_html` | SRI and CSP findings, a script inventory, and the effective `script-src` |
-| `audit_directory` | Gap analysis for a whole project folder, grouped by severity and requirement, with file paths and lines |
+| `audit_directory` | Findings for a whole project folder, grouped by requirement, with a count, file paths and lines |
 
-Every scanner finding has a `severity`, a `pci_requirement_id`, an `issue_description` and a `remediation_step`, plus `asvs_requirement_ids` when an OWASP ASVS 5.0.0 requirement covers the same issue, and a line or location and masked evidence where available:
+Every requirement ID in a result is written in full, with the standard and its version: `PCI-DSS-4.0.1:6.4.3`, or `ASVS-5.0.0:V12.1.1` for an OWASP ASVS requirement. The tools also accept the short form (`6.4.3`, `Req. 6.4.3`).
+
+The search and the four scanners return short results as one line of JSON, so a call costs few tokens. `search_pci_controls` returns the matches to choose from. A requirement ID in the query returns exactly that control. Call `get_requirement_details` with an `id` to read the requirement, and add `brief=true` when you need only its text:
+
+```json
+{"matches":[{"id":"PCI-DSS-4.0.1:6.4.3","title":"<first sentence of the requirement, up to 80 characters>","score":0.785}],"total":1}
+```
+
+A scanner finding has the line, the PCI DSS requirement and, when an OWASP ASVS 5.0.0 requirement covers the same issue, its ID. `audit_directory` returns one entry per requirement instead, with a count and up to 10 places (`file` and `line`):
+
+```json
+{"findings":[{"line":4,"id":"PCI-DSS-4.0.1:4.2.1","asvs":["ASVS-5.0.0:V12.1.1"]}]}
+```
+
+Pass `detail=true` to a scanner for the full report. Each finding then has a `severity`, a `pci_requirement_id`, an `issue_description` and a `remediation_step`, plus `asvs_requirement_ids`, and a line or location and masked evidence where available:
 
 ```json
 {
   "severity": "high",
-  "pci_requirement_id": "4.2.1",
+  "pci_requirement_id": "PCI-DSS-4.0.1:4.2.1",
   "issue_description": "Weak TLS/SSL protocols enabled: TLSv1.",
   "remediation_step": "Use 'ssl_protocols TLSv1.2 TLSv1.3;'.",
-  "asvs_requirement_ids": ["V12.1.1"],
+  "asvs_requirement_ids": ["ASVS-5.0.0:V12.1.1"],
   "line": 4,
   "evidence": "<scanned_artifact>ssl_protocols TLSv1 TLSv1.2;</scanned_artifact>"
 }
@@ -109,6 +123,8 @@ Parameters, example output, the resources and the prompts are in the [Tools Refe
 ## Working with the OWASP ASVS security assistant
 
 PCI DSS Requirement 6.2.4 asks you to prevent common software attacks; the [OWASP ASVS security assistant](https://github.com/itssaeedyari/mcp-server-asvs-security-assistant) is a separate, companion MCP server that spells out what that means for application code. It ships with OWASP ASVS 5.0.0 (no dataset to build) and scans code, HTTP headers and nginx for issues such as unsafe deserialization, JWT signature bypasses, disabled TLS verification and missing security headers. This server works without it; connect both for payment applications. MCP servers do not call each other: the assistant in your client uses both, and each server tells it how to use the other.
+
+Both servers write IDs the same way, so a finding from one can be looked up in the other. Scanner findings here carry the matching ASVS IDs in `asvs` (`asvs_requirement_ids` with `detail=true`), such as `ASVS-5.0.0:V1.2.4`. Findings from the ASVS assistant carry PCI DSS IDs in `pci`, such as `PCI-DSS-4.0.1:6.2.4`.
 
 Setup, the shared requirement IDs, where the two standards disagree and the combined review are covered in [Working with OWASP ASVS](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/wiki/Working-with-OWASP-ASVS).
 

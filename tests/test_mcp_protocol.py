@@ -14,6 +14,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from pci_dss_mcp import data_loader
 
 FULL = len(data_loader.get_dataset().records) > 3
+P = "PCI-DSS-4.0.1:"  # the canonical prefix of every ID in a result
 TOOLS = {"get_requirement_details", "search_pci_controls", "get_testing_and_evidence_guide", "generate_saq_checklist",
          "get_related_controls", "list_periodic_tasks", "get_post_march_2025_requirements",
          "scan_code_snippet_for_pci", "audit_infrastructure_config", "audit_payment_page_html", "audit_directory"}
@@ -59,8 +60,25 @@ def test_natural_language_search():
                                          {"query": "How do I protect cardholder data in browser scripts?"}))
 
     res = run(scenario)
-    top3 = [r["id"] for r in res["results"][:3]]
-    assert {"6.4.3", "11.6.1"} <= set(top3) if FULL else top3[0] == "6.4.3"
+    top3 = [m["id"] for m in res["matches"]]
+    assert {P + "6.4.3", P + "11.6.1"} <= set(top3) if FULL else top3[0] == P + "6.4.3"
+
+
+def test_lean_results_are_sent_once_as_compact_text():
+    async def scenario(s):
+        return (await s.call_tool("search_pci_controls", {"query": "Req 6.4.3"}),
+                await s.call_tool("scan_code_snippet_for_pci", {"code_snippet": 'password = "S3cr3t-Pa55word!"'}),
+                await s.call_tool("generate_saq_checklist", {"saq_type": "A"}))
+
+    search, scan, checklist = run(scenario)
+    assert not checklist.is_error and len(checklist.content) == 1 and checklist.structured_content is None  # Markdown
+    for res in (search, scan):  # one text block, no second copy as structured content, no whitespace between tokens
+        assert not res.is_error and len(res.content) == 1 and res.structured_content is None
+        text = res.content[0].text
+        assert text == json.dumps(json.loads(text), separators=(",", ":"), ensure_ascii=False)
+    assert search.content[0].text.startswith('{"matches":[{"id":"PCI-DSS-4.0.1:6.4.3","title":"')
+    assert search.content[0].text.endswith('","score":1.0}],"total":1}')
+    assert scan.content[0].text == '{"findings":[{"line":1,"id":"PCI-DSS-4.0.1:8.6.2","asvs":["ASVS-5.0.0:V13.3.1"]}]}'
 
 
 def test_dockerfile_and_nginx_audit():
@@ -69,25 +87,27 @@ def test_dockerfile_and_nginx_audit():
 
     async def scenario(s):
         return (payload(await s.call_tool("audit_infrastructure_config",
-                                          {"config_content": dockerfile, "config_type": "dockerfile"})),
+                                          {"config_content": dockerfile, "config_type": "dockerfile",
+                                           "detail": True})),
                 payload(await s.call_tool("audit_infrastructure_config",
-                                          {"config_content": nginx, "config_type": "nginx"})))
+                                          {"config_content": nginx, "config_type": "nginx", "detail": True})))
 
     docker, web = run(scenario)
-    root = [f for f in docker["findings"] if f["pci_requirement_id"] == "2.2.1"]
+    root = [f for f in docker["findings"] if f["pci_requirement_id"] == P + "2.2.1"]
     assert root and "non-root" in root[0]["remediation_step"]
-    tls = [f for f in web["findings"] if f["pci_requirement_id"] == "4.2.1" and "TLSv1" in f["issue_description"]]
+    tls = [f for f in web["findings"] if f["pci_requirement_id"] == P + "4.2.1" and "TLSv1" in f["issue_description"]]
     assert tls and "TLSv1.2" in tls[0]["remediation_step"]
 
 
 def test_code_scan_flags_and_masks_test_card():
     async def scenario(s):
         res = await s.call_tool("scan_code_snippet_for_pci",
-                                {"code_snippet": 'charge(card="4111 1111 1111 1111", amount=10)', "language": "python"})
+                                {"code_snippet": 'charge(card="4111 1111 1111 1111", amount=10)', "language": "python",
+                                 "detail": True})
         return res.content[0].text, payload(res)
 
     raw, report = run(scenario)
-    assert "3.5.1" in [f["pci_requirement_id"] for f in report["findings"]]
+    assert P + "3.5.1" in [f["pci_requirement_id"] for f in report["findings"]]
     assert "4111 1111 1111 1111" not in raw and "4111111111111111" not in raw
     assert "411111******1111" in raw
 
@@ -104,7 +124,7 @@ def test_errors_are_reported_and_session_survives():
     assert unknown.is_error and "99.9" in unknown.content[0].text
     assert too_big.is_error and "limit" in too_big.content[0].text
     assert bad_type.is_error and "Unsupported config_type" in bad_type.content[0].text
-    assert payload(after)["id"] == "6.4.3"
+    assert payload(after)["id"] == P + "6.4.3"
 
 
 def test_resources_and_prompts_over_protocol():
@@ -116,5 +136,5 @@ def test_resources_and_prompts_over_protocol():
 
     overview, record, prompt = run(scenario)
     assert len(json.loads(overview.contents[0].text)["requirements"]) == 12
-    assert json.loads(record.contents[0].text)["id"] == "6.4.3"
+    assert json.loads(record.contents[0].text)["id"] == P + "6.4.3"
     assert "get_requirement_details" in prompt.messages[0].content.text

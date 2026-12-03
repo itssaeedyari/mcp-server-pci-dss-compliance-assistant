@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from ..data_loader import id_key
 from ..security import MAX_INPUT_CHARS, wrap_untrusted
 from . import NOTE, SEVERITY_ORDER, code_scanner, infra_scanner, payment_page
 
@@ -152,8 +153,7 @@ def _report(root, scanned, skipped, errors, findings, truncated) -> dict:
         if len(g["occurrences"]) < OCCURRENCES_PER_GROUP:
             g["occurrences"].append({"file": wrap_untrusted(f["file"]),
                                      **{k: f[k] for k in ("line", "location", "evidence") if k in f}})
-    ordered = sorted(groups.values(), key=lambda g: (SEVERITY_ORDER[g["severity"]],
-                                                     [int(p) for p in g["pci_requirement_id"].split(".")],
+    ordered = sorted(groups.values(), key=lambda g: (SEVERITY_ORDER[g["severity"]], id_key(g["pci_requirement_id"]),
                                                      g["issue_description"]))
     by_requirement = Counter(f["pci_requirement_id"] for f in findings)
     by_asvs = Counter(a for f in findings for a in f.get("asvs_requirement_ids", []))
@@ -164,11 +164,28 @@ def _report(root, scanned, skipped, errors, findings, truncated) -> dict:
                   "with_findings": len({f["file"] for f in findings})},
         "summary": {"total": len(findings),
                     "by_severity": {s: sum(f["severity"] == s for f in findings) for s in SEVERITY_ORDER},
-                    "by_requirement": dict(sorted(by_requirement.items(),
-                                                  key=lambda kv: [int(p) for p in kv[0].split(".")])),
-                    "by_asvs_requirement": dict(sorted(by_asvs.items(),
-                                                       key=lambda kv: [int(p) for p in kv[0][1:].split(".")]))},
+                    "by_requirement": dict(sorted(by_requirement.items(), key=lambda kv: id_key(kv[0]))),
+                    "by_asvs_requirement": dict(sorted(  # 'ASVS-5.0.0:V1.2.4' -> [1, 2, 4]
+                        by_asvs.items(), key=lambda kv: [int(p) for p in kv[0].rpartition("V")[2].split(".")]))},
         "gap_analysis": ordered,
         "errors": errors,
         "note": NOTE + f" Up to {OCCURRENCES_PER_GROUP} occurrences are listed per finding group.",
     }
+
+
+def lean(report: dict) -> dict:
+    """What audit_directory returns by default: one entry per requirement, in the report's order, with how often it
+    was found and up to OCCURRENCES_PER_GROUP places. Nothing is quoted from the files but their paths."""
+    groups = {}
+    for g in report["gap_analysis"]:
+        item = groups.setdefault(g["pci_requirement_id"], {"id": g["pci_requirement_id"], "asvs": [], "count": 0,
+                                                           "at": []})
+        item["asvs"] += [a for a in g.get("asvs_requirement_ids", []) if a not in item["asvs"]]
+        item["count"] += g["occurrence_count"]
+        for o in g["occurrences"]:
+            place = {k: o[k] for k in ("file", "line") if k in o}
+            if place not in item["at"] and len(item["at"]) < OCCURRENCES_PER_GROUP:
+                item["at"].append(place)
+    files = report["files"]
+    return {"files": files["scanned"], **({"truncated": True} if files["truncated"] else {}),
+            "findings": [{k: v for k, v in g.items() if v != []} for g in groups.values()]}
