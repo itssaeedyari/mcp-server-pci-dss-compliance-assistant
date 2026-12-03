@@ -26,6 +26,12 @@ def test_readme_proves_registry_ownership():
     assert f"<!-- mcp-name: {SERVER['name']} -->" in (ROOT / "README.md").read_text()
 
 
+def test_build_pins_the_pdf_parsers():
+    """uvx ignores uv.lock, so only exact pins give every user the parser versions the extraction was verified with."""
+    build = PROJECT["optional-dependencies"]["build"]
+    assert {r.split("==")[0] for r in build if "==" in r} == {"pdfplumber", "pymupdf"}
+
+
 def test_uvx_runs_the_server_by_package_name():
     assert PROJECT["scripts"][PROJECT["name"]] == "pci_dss_mcp.server:main"
 

@@ -37,7 +37,7 @@ ACRONYMS = {
     "ids": "intrusion-detection", "cvv": "card verification code",
 }
 EXPANSION_WEIGHT = 0.5
-ID_QUERY = re.compile(r"^(?:req(?:uirement)?\.?\s*)?(\d{1,2}(?:\.\d{1,2}){0,3})$", re.IGNORECASE)
+ID_QUERY = re.compile(r"^(?:req(?:uirement)?\.?\s*)?((?:A\d|\d{1,2})(?:\.\d{1,2})*)$", re.IGNORECASE)
 
 
 def tokens(text: str) -> list[str]:
@@ -144,10 +144,11 @@ class SearchEngine:
                 fused[i] += 1 / (RRF_K + rank + 1)
             mode = "hybrid"
         if m := ID_QUERY.match(query):  # an ID query puts that control (then its children) first
+            qid = m.group(1).upper()
             for i, rid in enumerate(self.ids):
-                if rid == m.group(1):
+                if rid == qid:
                     fused[i] += 1.0
-                elif rid.startswith(m.group(1) + "."):
+                elif rid.startswith(qid + "."):
                     fused[i] += 0.5
         order = [i for i in np.argsort(-fused, kind="stable") if fused[i] > 0]
         return [(self.records[i], float(fused[i])) for i in order], mode

@@ -19,6 +19,7 @@ from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp.types import ToolAnnotations
 
 from .data_loader import (
+    DERIVED_NOTE,
     DatasetError,
     first_sentence,
     get_dataset,
@@ -58,7 +59,10 @@ mcp = MCPServer(
                   "the conversation involves PCI DSS, payment card security, cardholder data (PAN, CVV, track data), "
                   "SAQs or assessments, or reviewing payment-related code and configuration, even if the user does "
                   "not mention the tools. Prefer them over answering from memory and cite the requirement IDs they "
-                  "return. " + COMPANION + " " + UNTRUSTED_NOTE + " "
+                  "return. Values under a 'derived' key (frequency, evidence types, components, data elements, "
+                  "automation potential, keywords, SAQ applicability) are this tool's rule-based estimates, not text "
+                  "from the standard: say so when you use them and never quote them as PCI DSS requirements. "
+                  + COMPANION + " " + UNTRUSTED_NOTE + " "
                   + DISCLAIMER),
 )
 
@@ -114,21 +118,21 @@ def _section_title(prefix: str) -> str | None:
 @tool
 def get_requirement_details(requirement_id: str) -> dict:
     """Use whenever a PCI DSS requirement ID comes up or the user asks what a requirement says, so answers quote
-    the standard instead of memory. Full record for one PCI DSS v4.0.1 control (e.g. '6.4.3'). For a section ('6.4') or principal requirement
-    ('6'), returns a summary list of all controls under it."""
+    the standard instead of memory. Full record for one PCI DSS v4.0.1 control (e.g. '6.4.3' or Appendix A 'A1.1.1').
+    For a section ('6.4'), principal requirement ('6') or appendix ('A1'), returns a summary list of all controls
+    under it. Fields under 'derived' are the tool's estimates, not the standard's text."""
     ds, rid = get_dataset(), normalize_id(requirement_id)
     children = ds.descendants(rid)
     if rid in ds.by_id:
-        record = dict(ds.by_id[rid])
+        record = ds.public(ds.by_id[rid])
         if children:
             record["child_controls"] = [c["id"] for c in children]
         return record
     if children:
-        return {"id": rid, "type": "section" if "." in rid else "requirement", "title": _section_title(rid),
+        kind = "section" if "." in rid else "appendix" if rid.startswith("A") else "requirement"
+        return {"id": rid, "type": kind, "title": _section_title(rid),
                 "control_count": len(children), "controls": [ds.summary(c) for c in children]}
-    hint = " Appendix A (A1-A3) controls are not in this dataset." if requirement_id.strip().upper().startswith("A") \
-        else ""
-    raise ValueError(f"No PCI DSS requirement '{rid}' in the dataset ({len(ds.records)} controls loaded).{hint} "
+    raise ValueError(f"No PCI DSS requirement '{rid}' in the dataset ({len(ds.records)} controls loaded). "
                      f"Try search_pci_controls.")
 
 
@@ -138,8 +142,9 @@ def search_pci_controls(query: str, requirement_number: int | None = None, compo
     """Use first for any question about PCI DSS, payment card security or protecting cardholder data (e.g. "how
     must we store card numbers?", "what applies to scripts on our checkout page?") to find the requirements that
     apply. Keyword search over control IDs, section titles, requirement text, guidance and keywords, with optional
-    filters: requirement_number (1-12), component (e.g. 'Payment Page', 'Database'), frequency (e.g. 'Quarterly'),
-    effective_status ('immediate' or 'post_march_2025'). Returns compact summaries ranked by relevance."""
+    filters: requirement_number (1-12; Appendix A controls have none), component (e.g. 'Payment Page',
+    'Database') and frequency (e.g. 'Quarterly'), both rule-based estimates, and effective_status ('immediate' or
+    'post_march_2025'). Returns compact summaries ranked by relevance."""
     results, mode = get_dataset().search(query, requirement_number=requirement_number, component=component,
                                          frequency=frequency, effective_status=effective_status, limit=limit)
     return {"query": query, "search_mode": mode, "count": len(results), "results": results}
@@ -149,14 +154,15 @@ def search_pci_controls(query: str, requirement_number: int | None = None, compo
 def get_testing_and_evidence_guide(requirement_id: str) -> dict:
     """Use when the user asks how a requirement is tested or audited, or what evidence an assessor (QSA) will
     expect. Audit preparation for one control: testing procedures grouped by action verb (Examine, Interview, Observe,
-    Test), expected evidence types and frequency."""
+    Test), plus estimated evidence types and frequency under 'derived'."""
     c = _control(requirement_id)
     grouped = defaultdict(list)
     for p in c["testing_procedures"]:
         grouped[p["action_verb"]].append({"id": p["id"], "procedure": p["procedure"]})
-    return {"id": c["id"], "requirement": c["defined_approach_requirement"], "frequency": c["frequency"],
-            "evidence_types": c["evidence_types"], "procedure_count": len(c["testing_procedures"]),
-            "procedures_by_verb": dict(grouped), "applicability_notes": c["applicability_notes"]}
+    return {"id": c["id"], "requirement": c["defined_approach_requirement"],
+            "procedure_count": len(c["testing_procedures"]), "procedures_by_verb": dict(grouped),
+            "applicability_notes": c["applicability_notes"],
+            "derived": {"note": DERIVED_NOTE, "frequency": c["frequency"], "evidence_types": c["evidence_types"]}}
 
 
 @tool
@@ -171,14 +177,17 @@ def generate_saq_checklist(saq_type: str, requirement_number: int | None = None)
     rows = [r for r in ds.records if saq in r["saq_applicability"]
             and (requirement_number is None or r["requirement_number"] == requirement_number)]
     lines = [f"# {saq} checklist (PCI DSS v4.0.1)", "",
-             "> Approximate mapping from the local dataset. Confirm applicability against the official SAQ and with "
-             "your acquirer or QSA. " + DISCLAIMER, "", f"**{len(rows)} controls**", ""]
+             "> Which controls apply to this SAQ, and the frequencies, are this tool's rule-based estimates, not "
+             "PCI SSC content. Confirm applicability against the official SAQ and with your acquirer or QSA. "
+             + DISCLAIMER, "", f"**{len(rows)} controls**", ""]
     current = None
     for r in rows:
-        if r["requirement_number"] != current:
-            current = r["requirement_number"]
-            lines += ["", f"## Requirement {current}: {r['requirement_title']}", ""]
-        flags = [f"Frequency: {r['frequency']}"]
+        principal = r["id"].split(".")[0]
+        if principal != current:
+            current = principal
+            heading = f"Requirement {principal}" if principal.isdigit() else f"Appendix {principal}"
+            lines += ["", f"## {heading}: {r['requirement_title']}", ""]
+        flags = [f"estimated frequency: {r['frequency']}"]
         if r["effective_date_status"] == "post_march_2025":
             flags.append("new in v4.0, mandatory since 31 Mar 2025")
         lines.append(f"- [ ] **{r['id']}** {first_sentence(r['defined_approach_requirement'], 160)} "
@@ -208,10 +217,13 @@ def get_related_controls(requirement_id: str) -> dict:
 def list_periodic_tasks(frequency: str) -> dict:
     """Use when the user asks what must be done on a schedule or plans a compliance calendar. Controls with a
     given schedule: Continuous, Upon change, Quarterly, Semi-annually or Annually (e.g. quarterly
-    vulnerability scans, annual penetration tests, six-monthly firewall rule reviews)."""
+    vulnerability scans, annual penetration tests, six-monthly firewall rule reviews). The schedule is the tool's
+    estimate: check each requirement's text."""
     freq, ds = normalize_frequency(frequency), get_dataset()
     tasks = [ds.summary(r) for r in ds.records if r["frequency"] == freq]
-    return {"frequency": freq, "count": len(tasks), "tasks": tasks}
+    return {"frequency": freq, "note": "Estimated by this tool: the interval stated in the requirement text where "
+            "there is one, otherwise Continuous for technical controls and Unspecified for process controls. "
+            "Not part of the PCI DSS standard.", "count": len(tasks), "tasks": tasks}
 
 
 @tool
@@ -270,26 +282,29 @@ def audit_directory(directory_path: str, max_files: int = 100) -> dict:
 # ---------------------------------------------------------------- Resources
 
 @mcp.resource("pci://requirements/overview", mime_type="application/json",
-              description="The 12 principal PCI DSS v4.0.1 requirements with control counts.")
+              description="The 12 principal PCI DSS v4.0.1 requirements and Appendix A1-A3, with control counts.")
 def requirements_overview() -> str:
     ds = get_dataset()
-    overview = []
-    for n in range(1, 13):
-        rows = [r for r in ds.records if r["requirement_number"] == n]
+
+    def group(principal: str) -> dict:
+        rows = [r for r in ds.records if r["id"].split(".")[0] == principal]
         sections = sorted({".".join(r["id"].split(".")[:2]): r["section_title"] for r in rows}.items(),
                           key=lambda kv: id_key(kv[0]))
-        overview.append({"requirement_number": n, "title": rows[0]["requirement_title"] if rows else None,
-                         "control_count": len(rows),
-                         "post_march_2025_count": sum(r["effective_date_status"] == "post_march_2025" for r in rows),
-                         "sections": [{"id": k, "title": v} for k, v in sections]})
-    return json.dumps({"total_controls": len(ds.records), "requirements": overview}, indent=2, ensure_ascii=False)
+        return {"title": rows[0]["requirement_title"] if rows else None, "control_count": len(rows),
+                "post_march_2025_count": sum(r["effective_date_status"] == "post_march_2025" for r in rows),
+                "sections": [{"id": k, "title": v} for k, v in sections]}
+
+    return json.dumps({"total_controls": len(ds.records),
+                       "requirements": [{"requirement_number": n, **group(str(n))} for n in range(1, 13)],
+                       "appendices": [{"appendix": a, **group(a)} for a in ("A1", "A2", "A3")]},
+                      indent=2, ensure_ascii=False)
 
 
 @mcp.resource("pci://requirement/{id}", mime_type="application/json",
               description="Full JSON record for one PCI DSS v4.0.1 control, e.g. pci://requirement/6.4.3.")
 def requirement_resource(id: str) -> str:  # parameter name must match the URI template
     try:
-        return json.dumps(_control(id), indent=2, ensure_ascii=False)
+        return json.dumps(get_dataset().public(_control(id)), indent=2, ensure_ascii=False)
     except ValueError as e:
         raise ResourceError(str(e)) from e
 
