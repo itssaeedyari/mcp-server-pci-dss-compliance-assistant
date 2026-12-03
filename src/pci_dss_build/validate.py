@@ -3,7 +3,7 @@
 """Step 3/4: validate datasets against the bundled schema.json.
 
 Checks: JSON Schema, unique IDs, field consistency, no page header/footer artifacts in text, and (full
-dataset only) that Requirements 1-12 are all present with non-empty leaf controls. Returns 1 on any failure.
+dataset only) that Requirements 1-12 and Appendix A1-A3 are all present with non-empty leaf controls. Returns 1 on any failure.
 """
 
 import json
@@ -13,6 +13,8 @@ from importlib.resources import files
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
+
+from .extract import PRINCIPALS
 
 SCHEMA = files("pci_dss_build") / "schema.json"
 
@@ -47,7 +49,8 @@ def check(records, full):
         rid = r["id"]
         if r["parent_id"] != (rid.rsplit(".", 1)[0] if "." in rid else None):
             errors.append(f"{rid}: parent_id {r['parent_id']} does not match id")
-        if int(rid.split(".")[0]) != r["requirement_number"]:
+        principal = rid.split(".")[0]
+        if (int(principal) if principal.isdigit() else None) != r["requirement_number"]:
             errors.append(f"{rid}: requirement_number {r['requirement_number']} does not match id")
         if r["is_customized_approach_allowed"] != (r["customized_approach_objective"] is not None):
             errors.append(f"{rid}: is_customized_approach_allowed disagrees with customized_approach_objective")
@@ -60,7 +63,7 @@ def check(records, full):
         errors += [f"{rid}: page header/footer artifact {m.group(0)!r}"
                    for s in strings(r) if (m := ARTIFACTS.search(s))]
     if full:
-        missing = sorted(set(range(1, 13)) - {r["requirement_number"] for r in records})
+        missing = [p for p in PRINCIPALS if p not in {r["id"].split(".")[0] for r in records}]
         if missing:
             errors.append(f"missing principal requirements: {missing}")
     return errors
@@ -78,7 +81,7 @@ def main(targets: list[tuple[Path, bool]]) -> int:
         for e in errors[:50]:
             print(f"  - {e}")
         if full and not errors:
-            per_req = Counter(r["requirement_number"] for r in records)
-            print("        controls per requirement: " + ", ".join(f"{n}:{per_req[n]}" for n in range(1, 13)))
+            per_req = Counter(r["id"].split(".")[0] for r in records)
+            print("        controls per requirement: " + ", ".join(f"{n}:{per_req[n]}" for n in PRINCIPALS))
     return 1 if failed else 0
 

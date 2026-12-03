@@ -123,9 +123,26 @@ Running the workflow by hand (**Actions → Release → Run workflow**) is a dry
 3. After the first release, check that the `mcp-server-pci-dss-compliance-assistant` package under your GitHub profile's **Packages** is public and linked to this repository. Packages published from a public repository's workflow normally are.
 4. The MCP Registry needs no setup: the workflow's GitHub login proves you own the `io.github.itssaeedyari/` namespace.
 
-**Each release**
+**Release checklist**
 
-1. Bump the version in `pyproject.toml` and in both `version` fields of `server.json`, then run `uv lock`. `tests/test_release_metadata.py` fails if they disagree.
-2. Optionally do the dry run, then try the package from TestPyPI: `uvx --index https://test.pypi.org/simple/ --index-strategy unsafe-best-match mcp-server-pci-dss-compliance-assistant@X.Y.Z`.
-3. Publish the GitHub release for tag `vX.Y.Z` on `main`. PyPI never accepts the same version twice, so a fix after publishing needs a new patch version.
-4. Update the wiki pages that show versions or setup steps (Installation, Connecting-Clients, Tools-Reference).
+Before the release:
+
+- [ ] Everything for the release is merged into `develop`, and CI is green.
+- [ ] If tools or scanner rules changed, the wiki's [Tools Reference](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/wiki/Tools-Reference) and [Scanner Rules](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/wiki/Scanner-Rules) pages are updated.
+- [ ] If the builder or the pinned `pdfplumber` / `pymupdf` versions changed, the dataset was rebuilt from the PDF and `uv run pytest` passes with the PDF in `data/raw/`. CI has no PDF, so it skips the test that builds from it.
+- [ ] If the README tour output changed, `docs/demo.gif` is re-rendered (see [Updating the demo GIF](#updating-the-demo-gif)).
+- [ ] A pull request into `develop` bumps the version in `pyproject.toml` and in both `version` fields of `server.json`, with `uv lock` run afterwards. `tests/test_release_metadata.py` fails if they disagree. In the same pull request, [`CHANGELOG.md`](CHANGELOG.md) moves the Unreleased entries under a heading for the new version and date, and gets a link for it.
+- [ ] Optional dry run: **Actions → Release → Run workflow** publishes to TestPyPI only. Then try the package: `uvx --index https://test.pypi.org/simple/ --index-strategy unsafe-best-match mcp-server-pci-dss-compliance-assistant@X.Y.Z`.
+
+The release:
+
+- [ ] Open a pull request from `develop` into `main` and merge it with **Create a merge commit**, never squash.
+- [ ] Publish the release: `gh release create vX.Y.Z --target main --generate-notes`.
+- [ ] Run `gh run watch` until every job of the Release workflow is green: PyPI, the ghcr.io image and the MCP Registry. PyPI never accepts the same version twice, so a fix after publishing needs a new patch version.
+
+After the release:
+
+- [ ] Open a pull request from `main` into `develop` and merge it with **Create a merge commit**, so `develop` is not behind `main`.
+- [ ] Update the wiki: the Docker version pin on the [Installation](https://github.com/itssaeedyari/mcp-server-pci-dss-compliance-assistant/wiki/Installation) page, and any page whose setup steps changed.
+
+Glama, mcp.so, awesome-mcp-servers and the MCP Registry mirrors need nothing: they pick up the release by themselves. Update a listing only if its description becomes wrong.

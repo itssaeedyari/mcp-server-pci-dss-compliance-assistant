@@ -1,6 +1,6 @@
 [project]
 name = "mcp-server-pci-dss-compliance-assistant"
-version = "1.1.2"
+version = "1.2.0"
 description = "Independent, community-maintained MCP server for checking code/configs and querying a locally built PCI DSS v4.0.1 knowledge base."
 readme = "README.md"
 license = "Apache-2.0"
@@ -33,8 +33,11 @@ dependencies = [
 build = [  # pci-dss-mcp-build: parse your copy of the PDF (and optional workbook) into the dataset
     "jsonschema>=4.26.0",
     "openpyxl>=3.1.5",
-    "pdfplumber",
-    "pymupdf",
+    # Exact versions: these two read the PDF, and uvx does not use uv.lock, so the pins are what gives every user the
+    # parser the extraction was verified with (pdfplumber pins pdfminer.six itself). To change one, rebuild from the
+    # PDF and run the tests with the PDF in data/raw: CI has no PDF and cannot check it.
+    "pdfplumber==0.11.11",
+    "pymupdf==2.2",
 ]
 dev = [
     "mcp-server-pci-dss-compliance-assistant[build]",
